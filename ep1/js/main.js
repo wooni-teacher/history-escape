@@ -25,11 +25,14 @@ async function go(id, setup) {
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
   current = id;
   if (setup) await setup();
+  if (id !== 'scr-room') hideNpc3d();
   if (id === 'scr-world') { ensureWorld().then(w => { w.start(); w.resize(); }); } else if (world) world.stop();
   await wait(80);
   fade.classList.remove('on');
   await wait(420);
 }
+
+function hideNpc3d() { import('./roomnpc.js').then(m => m.hideRoomNpc()).catch(() => {}); }
 
 /* ---------------- 대화 ---------------- */
 let dlgResolve = null, typing = null;
@@ -393,12 +396,16 @@ async function enterRoom(id) {
   await go('scr-room', () => new Promise(res => {
     const img = $('room-bg'); img.onload = res; img.onerror = res; img.src = room.bg;
     $('room-loc').innerHTML = `<span class="pin">📍</span>${room.no} ${room.name} · ${room.sub}`;
-    const npc = $('room-npc');
+    const npc = $('room-npc'), cv = $('room-npc3d');
+    npc.classList.add('hidden'); cv.classList.add('hidden');
     if (room.npc) {
-      npc.src = `${A}sprites/${room.npc.who}-front.webp`;
-      npc.style.left = room.npc.x + '%'; npc.style.top = room.npc.y + '%'; npc.style.height = room.npc.h + '%';
-      npc.classList.remove('hidden');
-    } else npc.classList.add('hidden');
+      // 3D 모델로 세우고, 불러오지 못하면 그림으로 보여 줘요
+      cv.style.left = room.npc.x + '%'; cv.style.top = room.npc.y + '%'; cv.style.height = (room.npc.h * 1.25) + '%';
+      cv.classList.remove('hidden');
+      import('./roomnpc.js').then(m => m.showRoomNpc(cv, `${A}models/${room.npc.who}.glb`, { yaw: room.npc.yaw || 0 }))
+        .catch(() => { cv.classList.add('hidden'); npc.src = `${A}sprites/${room.npc.who}-front.webp`;
+          npc.style.left = room.npc.x + '%'; npc.style.top = room.npc.y + '%'; npc.style.height = room.npc.h + '%'; npc.classList.remove('hidden'); });
+    }
     renderHotspots();
     renderLockBtn();
   }));
@@ -586,6 +593,7 @@ function bind() {
   $('room-hint').onclick = () => { sfx.tap(); roomHint(ROOMS[roomId]); };
   $('room-lock').onclick = () => { sfx.tap(); tryLock(); };
   $('room-exit').onclick = () => { sfx.tap(); toWorld(null); };
+  $('room-npc3d').onclick = () => { const r = ROOMS[roomId]; if (r && r.talk) { sfx.tap(); say(r.talk); } };
   $('room-npc').onclick = () => { const r = ROOMS[roomId]; if (r && r.talk) { sfx.tap(); say(r.talk); } };
   $('btn-mute').onclick = () => { setMuted(!isMuted()); $('btn-mute').textContent = isMuted() ? '🔇' : '🔊'; };
   $('btn-mute').textContent = isMuted() ? '🔇' : '🔊';

@@ -69,6 +69,10 @@ const loader = new THREE.TextureLoader();
 const MODELS = {
   girl: { url: 'assets/models/detective-girl.glb', height: 1.72 },
   boy:  { url: 'assets/models/detective-boy.glb',  height: 1.72 },
+  hiro:     { url: 'assets/models/hiro.glb',     height: 0.5 },
+  beomsu:   { url: 'assets/models/beomsu.glb',   height: 1.95 },
+  kkaak:    { url: 'assets/models/kkaak.glb',    height: 1.6 },
+  gwanjang: { url: 'assets/models/gwanjang.glb', height: 1.5 },
 };
 const gltfLoader = new GLTFLoader();
 function attachModel(group, kind) {
@@ -409,6 +413,7 @@ export function createWorld(canvas, { avatar = 'girl', onNear = () => {}, onStep
   const gecko = makePuppet('hiro'); gecko.position.set(-17.4, 0, 1.1); scene.add(gecko);
   const npcs = {
     kkaak: { obj: makePuppet('kkaak'), name: '까악', home: new THREE.Vector3(-14.2, 0, 2.15) },
+    gwanjang: { obj: makePuppet('gwanjang'), name: '느림보 관장', home: new THREE.Vector3(-19.0, 0, -0.9) },
     beomsu: { obj: makePuppet('beomsu'), name: '범수', home: new THREE.Vector3(-6, 0, 1.6), patrol: [-12, 15], dir: 1, pause: 0 },
   };
   for (const n of Object.values(npcs)) { n.obj.position.copy(n.home); scene.add(n.obj); n.obj.userData.want = 'front'; }
@@ -470,16 +475,15 @@ export function createWorld(canvas, { avatar = 'girl', onNear = () => {}, onStep
     const b = npcs.beomsu, o = b.obj, u = o.userData;
     const playerNear = o.position.distanceTo(player.position) < 2.2;
     let mag = 0;
-    if (b.pause > 0 || playerNear) { b.pause = Math.max(0, b.pause - dt); u.want = playerNear ? 'front' : u.want; }
+    if (b.pause > 0 || playerNear) { b.pause = Math.max(0, b.pause - dt); if (playerNear) { u.want = 'front'; u.heading = 0; } }
     else {
       o.position.x += b.dir * 1.25 * dt; mag = 0.55;
       wantView(u, b.dir, 0);
-      if (o.position.x > b.patrol[1]) { b.dir = -1; b.pause = 1.6; u.want = 'front'; }
-      if (o.position.x < b.patrol[0]) { b.dir = 1; b.pause = 1.6; u.want = 'front'; }
+      if (o.position.x > b.patrol[1]) { b.dir = -1; b.pause = 1.6; u.want = 'front'; u.heading = 0; }
+      if (o.position.x < b.patrol[0]) { b.dir = 1; b.pause = 1.6; u.want = 'front'; u.heading = 0; }
     }
     animatePuppet(o, mag, dt, t);
-    const k = npcs.kkaak.obj; k.userData.want = 'front';
-    animatePuppet(k, 0, dt, t);
+    for (const id of ['kkaak', 'gwanjang']) { const k = npcs[id].obj; k.userData.want = 'front'; k.userData.heading = id === 'gwanjang' ? 0.5 : 0; animatePuppet(k, 0, dt, t); }
     // 까악: 기념품을 정리하다 고개를 갸웃
     for (const [id, n] of Object.entries(npcs)) {
       const tag = npcTags[id]; tag.position.set(n.obj.position.x, PUPPETS[id].h + 0.45, n.obj.position.z);
