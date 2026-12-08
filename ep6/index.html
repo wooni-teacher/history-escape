@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="../ep2/game.css">
 <link rel="stylesheet" href="../ep3/game.css">
 <link rel="stylesheet" href="../finale/game.css">
+<link rel="preload" as="image" href="assets/art/cover.jpg">
 
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
@@ -64,8 +65,7 @@
 
   <!-- 표지 -->
   <section id="scr-title" class="screen active">
-    <div class="cover episode-art" data-art="archive" aria-hidden="true"></div>
-    <div class="finale-title"><p>역사 탐정 사무소 ⑥</p><h1>지켜 낸 기록</h1></div>
+    <img class="cover" id="cover-img" src="assets/art/cover.jpg" alt="역사 탐정 사무소 ⑥ 지켜 낸 기록">
     <div class="start-wrap">
       <button class="start-btn" id="btn-new">START</button>
       <button class="cont-btn hidden" id="btn-continue">이어하기</button>
