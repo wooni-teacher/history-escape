@@ -19,8 +19,9 @@ export const SPOTS = [
 // 시안 캐릭터 시트(앞·왼쪽·뒤·오른쪽)를 잘라 만든 그림 캐릭터
 // h: 가장 키 큰 그림의 3D 높이(m)
 export const PUPPETS = {
-  girl:   { h: 1.75 }, boy: { h: 1.72 }, hiro: { h: 0.62 },
-  beomsu: { h: 1.95 }, kkaak: { h: 1.6 }, gwanjang: { h: 1.55 },
+  // leg: 그림 아래에서 다리가 차지하는 비율 (걸을 때 이 부분만 발을 번갈아 들어요)
+  girl:   { h: 1.75, leg: 0.44 }, boy: { h: 1.72, leg: 0.44 }, hiro: { h: 0.62, leg: 0, crawl: true },
+  beomsu: { h: 1.95, leg: 0.32 }, kkaak: { h: 1.6, leg: 0.16 }, gwanjang: { h: 1.55, leg: 0.24 },
 };
 const VIEWS = ['front', 'left', 'back', 'right'];
 
@@ -65,7 +66,7 @@ function softShadow() {
 const loader = new THREE.TextureLoader();
 let ASSET = '';
 // 카메라가 내려다보는 각도만큼 그림을 뒤로 눕혀서, 비스듬히 납작해 보이지 않게 해요
-const CAM_PITCH = Math.atan2(4.4, 7.8);
+const CAM_PITCH = Math.atan2(3.6, 6.8);
 
 // 그림 캐릭터: 걷는 방향에 따라 앞·뒤·왼쪽·오른쪽 그림으로 바꾸고,
 // 방향이 바뀔 때는 종이 인형이 몸을 돌리듯 가로로 접혔다 펴져요.
@@ -77,15 +78,18 @@ function makePuppet(kind) {
   const pivot = new THREE.Group(); pivot.rotation.x = -CAM_PITCH; g.add(pivot);
   const body = new THREE.Group(); pivot.add(body);
   const mat = new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.35, color: 0xfff6ec, depthWrite: true });
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat); body.add(mesh);
+  const geo = new THREE.PlaneGeometry(1, 1, 6, 16);
+  geo.translate(0, 0.5, 0);                      // 발끝이 원점에 오도록
+  const base = Float32Array.from(geo.attributes.position.array);
+  const mesh = new THREE.Mesh(geo, mat); body.add(mesh);
   mesh.visible = false;
-  const u = { cfg, shadow, body, mesh, mat, tex: {}, px: 0, view: null, want: 'front', turn: 0, pending: null, heading: 0, walk: 0, wobble: Math.random() * 6 };
+  const u = { cfg, shadow, body, mesh, mat, geo, base, tex: {}, px: 0, view: null, want: 'front', turn: 0, pending: null, heading: 0, walk: 0, wobble: Math.random() * 6 };
   g.userData = u;
   u.setView = v => {
     const t = u.tex[v]; if (!t) return;
     u.view = v; mat.map = t; mat.needsUpdate = true;
     const w = t.image.width * u.px, h = t.image.height * u.px;
-    mesh.scale.set(w, h, 1); mesh.position.y = h / 2;
+    mesh.scale.set(w, h, 1); mesh.position.y = 0; u.w = w; u.h = h;
     const sw = Math.min(w, cfg.h * 0.9);
     shadow.scale.set(Math.max(0.6, sw * 0.95), Math.max(0.3, Math.min(w, 1.2) * 0.35), 1);
     mesh.visible = true;
@@ -112,33 +116,64 @@ function wantView(u, mx, mz) {
   if (side > depth * k) u.want = mx < 0 ? 'left' : 'right';
   else u.want = mz < 0 ? 'back' : 'front';
 }
+function smooth(e0, e1, x) { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); }
+// 그림을 잘게 나눈 그물(메시)을 매 순간 조금씩 휘게 해서 걸음을 만들어요.
+// - 앞·뒤 그림: 왼발·오른발 쪽 다리를 번갈아 들어 올려요
+// - 옆 그림: 다리가 앞뒤로 흔들리고, 몸은 걷는 쪽으로 살짝 기울어요
+// - 윗몸은 걸음에 맞춰 좌우로 부드럽게 휘청여요 (딱딱한 종이처럼 통째로 돌지 않게)
+function deform(u, ph, amt, breathe) {
+  const p = u.geo.attributes.position.array, b = u.base, leg = u.cfg.leg;
+  const side = u.view === 'left' || u.view === 'right', dirX = u.view === 'left' ? -1 : 1;
+  const s = Math.sin(ph), c = Math.cos(ph);
+  for (let i = 0; i < p.length; i += 3) {
+    const x = b[i], y = b[i + 1];            // x: -0.5~0.5, y: 0(발)~1(머리)
+    let dx = 0, dy = 0;
+    if (u.cfg.crawl) {
+      // 히로: 몸통이 S자로 꿈틀, 발이 번갈아 살짝 들림
+      dy += Math.max(0, Math.sin(ph + x * 6)) * 0.05 * amt * (1 - y);
+      dx += Math.sin(ph * 0.5 + y * 3) * 0.025 * amt * y;
+    } else if (leg > 0 && y < leg) {
+      const k = 1 - y / leg;                 // 발끝일수록 크게
+      if (side) {
+        dx += s * 0.16 * k * amt * dirX;     // 다리를 앞뒤로
+        dy += Math.max(0, c) * 0.03 * k * amt;
+      } else {
+        const L = smooth(0.08, -0.12, x), R = smooth(-0.08, 0.12, x);  // 왼다리·오른다리 영역
+        dy += (L * Math.max(0, s) + R * Math.max(0, -s)) * 0.06 * k * amt;
+        dx += (L - R) * 0.012 * k * amt * c;
+      }
+    }
+    if (y >= leg) {
+      const k = (y - leg) / (1 - leg || 1);  // 허리 위로 갈수록 크게
+      dx += (side ? dirX * 0.03 * amt : s * 0.025 * amt) * k * k;
+      dy += (breathe - 1) * k;
+    }
+    p[i] = x + dx; p[i + 1] = y + dy;
+  }
+  u.geo.attributes.position.needsUpdate = true;
+}
 function animatePuppet(obj, mag, dt, t) {
   const u = obj.userData; if (!u.view) return;
-  // 몸 돌리기: 가로로 접혔다가 새 그림으로 펴져요
+  // 몸 돌리기: 납작해지지 않게, 살짝 뛰어오르며 새 방향 그림으로 바뀌어요
   if (u.want !== u.view && u.turn === 0) { u.turn = 1; u.pending = u.want; }
-  let sx = 1;
+  let sx = 1, hop = 0;
   if (u.turn > 0) {
-    u.turn = Math.max(0, u.turn - dt / 0.18);
-    const p = 1 - u.turn;                // 0 → 1
+    u.turn = Math.max(0, u.turn - dt / 0.16);
+    const p = 1 - u.turn;
     if (p >= 0.5 && u.pending) { u.setView(u.pending); u.pending = null; }
-    sx = Math.max(0.08, Math.abs(Math.cos(p * Math.PI)));
+    const k = Math.sin(p * Math.PI);
+    sx = 1 - k * 0.18; hop = k * 0.06 * u.cfg.h;
   }
   const moving = mag > 0.05;
-  u.walk += dt * (moving ? 11 * Math.max(0.6, mag) : 0);
-  const s = Math.sin(u.walk);
-  let y = 0, rz = 0, sy = 1;
-  if (moving) {
-    y = Math.abs(s) * 0.07 * u.cfg.h;          // 통통 튀는 걸음
-    rz = s * 0.055;                              // 좌우로 살짝 흔들
-    sy = 1 - Math.abs(Math.cos(u.walk)) * 0.035; // 착지할 때 살짝 눌림
-  } else {
-    sy = 1 + Math.sin(t / 520 + u.wobble) * 0.012; // 숨쉬기
-    rz = Math.sin(t / 1300 + u.wobble) * 0.012;
-  }
-  u.body.position.y += (y - u.body.position.y) * Math.min(1, dt * 18);
-  u.body.rotation.z += (rz - u.body.rotation.z) * Math.min(1, dt * 14);
-  u.body.scale.set(sx * (2 - sy), sy, 1);
-  u.shadow.material.opacity = 0.75 - u.body.position.y * 2;
+  u.amt = (u.amt || 0) + ((moving ? Math.max(0.6, mag) : 0) - (u.amt || 0)) * Math.min(1, dt * 10);
+  u.walk += dt * 9.5 * Math.max(0.15, u.amt);
+  const bob = Math.abs(Math.sin(u.walk)) * 0.035 * u.cfg.h * u.amt;
+  const breathe = 1 + Math.sin(t / 560 + u.wobble) * 0.012 * (1 - u.amt);
+  deform(u, u.walk, u.amt, breathe);
+  u.body.position.y = bob + hop;
+  u.body.rotation.z = 0;
+  u.body.scale.set(sx, 1, 1);
+  u.shadow.material.opacity = 0.75 - (bob + hop) * 2;
 }
 
 function labelPlaque(no, text) {
@@ -404,7 +439,6 @@ export function createWorld(canvas, { avatar = 'girl', onNear = () => {}, onStep
     const k = npcs.kkaak.obj; k.userData.want = 'front';
     animatePuppet(k, 0, dt, t);
     // 까악: 기념품을 정리하다 고개를 갸웃
-    k.userData.body.rotation.z = Math.sin(t / 900) > 0.85 ? 0.12 : k.userData.body.rotation.z;
     for (const [id, n] of Object.entries(npcs)) {
       const tag = npcTags[id]; tag.position.set(n.obj.position.x, PUPPETS[id].h + 0.45, n.obj.position.z);
       tag.visible = nearId === 'npc-' + id;
@@ -442,7 +476,7 @@ export function createWorld(canvas, { avatar = 'girl', onNear = () => {}, onStep
     // 카메라
     const k = 1 - Math.exp(-dt * 4);
     focus.x += (player.position.x - focus.x) * k; focus.z += (player.position.z * 0.5 - focus.z) * k;
-    camera.position.set(clamp(focus.x, -15.5, 15.5), 5.4, focus.z + 7.4); camera.lookAt(clamp(focus.x, -15.5, 15.5), 1.0, focus.z - 0.4);
+    camera.position.set(clamp(focus.x, -16.2, 16.2), 4.6, focus.z + 6.4); camera.lookAt(clamp(focus.x, -16.2, 16.2), 1.0, focus.z - 0.4);
     const pulse = 0.5 + 0.5 * Math.sin(t / 300);
     marker.material.opacity = 0.4 + pulse * 0.5;
     glowLine.material.opacity = 0.65 + pulse * 0.25;
