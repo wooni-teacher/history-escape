@@ -1,0 +1,59 @@
+.episode-art {
+  background: #121a33 url(art/episode-scenes.png) no-repeat;
+  background-size: 200% 200%;
+}
+.episode-art[data-art="palace"] { background-position: left top; }
+.episode-art[data-art="market"] { background-position: right top; }
+.episode-art[data-art="archive"] { background-position: left bottom; }
+.episode-art[data-art^="palace-"] { background-image: url(art/palace-rooms.png); }
+.episode-art[data-art^="market-"] { background-image: url(art/market-rooms.png); }
+.episode-art[data-art^="archive-"] { background-image: url(art/archive-rooms.png); }
+.episode-art[data-art*="-"] { background-size: 200% 300%; }
+.episode-art[data-art$="-1"] { background-position: left top; }
+.episode-art[data-art$="-2"] { background-position: right top; }
+.episode-art[data-art$="-3"] { background-position: left center; }
+.episode-art[data-art$="-4"] { background-position: right center; }
+.episode-art[data-art$="-5"] { background-position: left bottom; }
+.episode-art[data-art$="-6"] { background-position: right bottom; }
+#room-bg, #scene-bg { position: absolute; inset: 0; }
+#room-bg { transition: filter 450ms ease-out; }
+#room-bg.unlit { filter: brightness(.38) saturate(.74); }
+#arr-img { width: 132px; height: 74px; border: 3px solid #f2c14e; border-radius: 12px; flex-shrink: 0; }
+#scr-title .episode-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #0c1326e8, #0c132666 54%, transparent 80%), linear-gradient(0deg, #101529a6, transparent 38%);
+}
+.finale-title {
+  position: absolute;
+  top: 20%;
+  left: max(5vw, env(safe-area-inset-left));
+  right: 12%;
+  max-width: 660px;
+  color: #fff2d6;
+  text-shadow: 0 3px 18px #0c1326;
+  pointer-events: none;
+}
+.finale-title p { margin: 0 0 .25em; font-family: Jua, sans-serif; font-size: clamp(20px, 3.5vw, 35px); color: #ffd875; }
+.finale-title h1 { margin: 0; font: 400 clamp(36px, 7vw, 82px)/1.06 Jua, sans-serif; text-wrap: balance; }
+.lockbox { background-image: linear-gradient(#142748, #101a32); }
+.map-picture .episode-art, .lobby-image.episode-art {
+  width: 100%; aspect-ratio: 16/9; border-radius: 14px; filter: brightness(.60);
+}
+.map-picture .map-room { z-index: 1; }
+.ogrid, .oslots { grid-template-columns: repeat(var(--columns, 4), minmax(0, 1fr)); }
+.ocard { min-height: 4.2em; }
+.ocard.used { pointer-events: none; }
+body[data-episode="6"] .book .page.left { width: 100%; flex: 1; }
+@media (max-width: 620px) {
+  .world-flat { inset: 92px 0 88px; }
+  .map-picture { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .map-picture .episode-art { grid-column: 1 / -1; aspect-ratio: 4; }
+  .map-picture .map-room { position: static; transform: none; min-height: 44px; }
+  .finale-title { top: 24%; }
+  .finale-title h1 { max-width: 10em; }
+  .ogrid, .oslots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #arr-img { width: 86px; height: 54px; }
+}
+@media (prefers-reduced-motion: reduce) { #room-bg { transition: none; } }
