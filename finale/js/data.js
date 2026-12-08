@@ -133,5 +133,5 @@ const [question, year, hints] = config.epilogue;
 export const EPILOGUE_LOCK = { ...lock(['keypad', question, year]), hints };
 export const EPILOGUE_END = [hiro(config.result)];
 export const RESULT_NOTE = config.archival
-  ? '전시를 준비하는 박물관과 등장인물은 꾸며 낸 이야기예요. 전시의 역사 사건과 인물은 실제 기록에 바탕을 두었어요.'
+  ? '박물관과 등장인물은 이야기 속 설정이며, 전시실 그림은 수업용 삽화예요. 독립운동 이야기는 실제 기록에 바탕을 두었어요.'
   : '박물관의 등장인물과 사건은 꾸며 낸 이야기예요. 곳곳에 등장하는 역사와 문화유산은 실제 기록에 바탕을 두었어요.';
