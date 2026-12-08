@@ -1,0 +1,39 @@
+.lockbox { background-image: linear-gradient(rgba(14,24,52,.82),rgba(14,24,52,.94)), url(assets/art/lobby.webp); }
+.world-flat {
+  position: absolute;
+  inset: 116px 0 100px;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 8px;
+  padding: 12px 16px 24px;
+  overflow: auto;
+  background: #111b2b;
+}
+.world-flat h3, .world-flat p { margin: 0; }
+.map-picture { position: relative; width: min(100%, 900px); }
+.map-picture img, .lobby-image { width: 100%; display: block; border-radius: 14px; }
+.map-room {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  min-width: 3em;
+  padding: 6px 10px;
+  border: 2px solid #e7bd68;
+  border-radius: 10px;
+  background: #fff3d5;
+  color: #2d2114;
+  box-shadow: 0 3px 10px #1f140d99;
+  font-family: Jua, sans-serif;
+}
+.map-room span { display: block; }
+.map-room:disabled { background: #20273beb; color: #eee6d7; border-color: #988876; opacity: 1; cursor: default; }
+.map-npcs { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.map-npcs .btn { font-size: 14px; padding: 8px 11px; }
+.world-flat .note { color: #ffe5ac; }
+@media (max-width: 580px) {
+  .map-room { font-size: 13px; padding: 5px 6px; }
+  .map-room span { display: none; }
+  .world-flat { inset-block: 114px 96px; }
+  #scr-room .room-btns { bottom: calc(116px + env(safe-area-inset-bottom)); }
+  #scr-world .act { bottom: calc(132px + env(safe-area-inset-bottom)); }
+}
