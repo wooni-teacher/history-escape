@@ -1,0 +1,484 @@
+// 3D 선사관 별관 — 평면도(맵) 시안 기준
+// 왼쪽 끝 로비(★) → 위 1 구석기관 · 아래 2 신석기관 · 위 3 청동기관 · 아래 4 고조선관 → 오른쪽 끝 5 연구실
+import * as THREE from 'three';
+
+const C = {
+  stone: 0xe3cfa8, stoneDark: 0xc7ae84, teal: 0x2f6f6a, tealDark: 0x245653, wood: 0x8a5a36, woodDark: 0x5e3a22,
+  gold: 0xf2c14e, navy: 0x1f2f5a, cream: 0xf6ead2, soil: 0x8f3f24,
+};
+
+export const SPOTS = [
+  { id: 'lobby',    room: null,       x: -17.6, z: -1.0, face: 'floor', label: '로비 진열장', no: '★' },
+  { id: 'paleo',    room: 'paleo',    x: -10,   z: -2.9, face: 'n', label: '구석기관', no: '1', deco: 'cave' },
+  { id: 'neo',      room: 'neo',      x: -4,    z: 2.9,  face: 's', label: '신석기관', no: '2', deco: 'hut' },
+  { id: 'bronze',   room: 'bronze',   x: 3,     z: -2.9, face: 'n', label: '청동기관', no: '3', deco: 'dolmen' },
+  { id: 'gojoseon', room: 'gojoseon', x: 9,     z: 2.9,  face: 's', label: '고조선관', no: '4', deco: 'pillar' },
+  { id: 'lab',      room: 'lab',      x: 19.4,  z: 0,    face: 'e', label: '연구실', no: '5' },
+];
+
+// 시안 캐릭터 시트(앞·왼쪽·뒤·오른쪽)를 잘라 만든 그림 캐릭터
+// h: 가장 키 큰 그림의 3D 높이(m)
+export const PUPPETS = {
+  girl:   { h: 1.75 }, boy: { h: 1.72 }, hiro: { h: 0.62 },
+  beomsu: { h: 1.95 }, kkaak: { h: 1.6 }, gwanjang: { h: 1.55 },
+};
+const VIEWS = ['front', 'left', 'back', 'right'];
+
+function lam(color, extra = {}) { return new THREE.MeshLambertMaterial({ color, ...extra }); }
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+function canvasTex(cv) { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
+
+function makeFloorTexture() {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#c9b48d'; g.fillRect(0, 0, 512, 256);
+  // 큰 돌 타일 (줄마다 어긋나게)
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 5; c++) {
+    const x = c * 128 - (r % 2) * 64, y = r * 64;
+    const v = 196 + ((r * 7 + c * 13) % 5) * 6;
+    g.fillStyle = `rgb(${v},${v - 18},${v - 46})`; g.fillRect(x + 2, y + 2, 124, 60);
+    g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(x + 2, y + 2, 124, 4);
+  }
+  const t = canvasTex(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(10, 1.6); return t;
+}
+function makeWallTexture() {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256; const g = cv.getContext('2d');
+  g.fillStyle = '#e8d6b4'; g.fillRect(0, 0, 256, 256);
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) {
+    const x = c * 96 - (r % 2) * 48, y = r * 64;
+    g.fillStyle = `rgba(150,110,60,${0.05 + ((r + c) % 3) * 0.03})`; g.fillRect(x + 2, y + 2, 92, 60);
+  }
+  const t = canvasTex(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(14, 1.2); return t;
+}
+
+let shadowTex = null;
+function softShadow() {
+  if (shadowTex) return shadowTex;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 4, 64, 64, 62); gr.addColorStop(0, 'rgba(40,20,0,0.6)'); gr.addColorStop(0.5, 'rgba(40,20,0,0.3)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128); shadowTex = new THREE.CanvasTexture(cv); return shadowTex;
+}
+
+const loader = new THREE.TextureLoader();
+let ASSET = '';
+// 카메라가 내려다보는 각도만큼 그림을 뒤로 눕혀서, 비스듬히 납작해 보이지 않게 해요
+const CAM_PITCH = Math.atan2(4.4, 7.8);
+
+// 그림 캐릭터: 걷는 방향에 따라 앞·뒤·왼쪽·오른쪽 그림으로 바꾸고,
+// 방향이 바뀔 때는 종이 인형이 몸을 돌리듯 가로로 접혔다 펴져요.
+function makePuppet(kind) {
+  const cfg = PUPPETS[kind];
+  const g = new THREE.Group();
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: softShadow(), transparent: true, depthWrite: false }));
+  shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.015; g.add(shadow);
+  const pivot = new THREE.Group(); pivot.rotation.x = -CAM_PITCH; g.add(pivot);
+  const body = new THREE.Group(); pivot.add(body);
+  const mat = new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.35, color: 0xfff6ec, depthWrite: true });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat); body.add(mesh);
+  mesh.visible = false;
+  const u = { cfg, shadow, body, mesh, mat, tex: {}, px: 0, view: null, want: 'front', turn: 0, pending: null, heading: 0, walk: 0, wobble: Math.random() * 6 };
+  g.userData = u;
+  u.setView = v => {
+    const t = u.tex[v]; if (!t) return;
+    u.view = v; mat.map = t; mat.needsUpdate = true;
+    const w = t.image.width * u.px, h = t.image.height * u.px;
+    mesh.scale.set(w, h, 1); mesh.position.y = h / 2;
+    const sw = Math.min(w, cfg.h * 0.9);
+    shadow.scale.set(Math.max(0.6, sw * 0.95), Math.max(0.3, Math.min(w, 1.2) * 0.35), 1);
+    mesh.visible = true;
+  };
+  let loaded = 0; const imgs = {};
+  VIEWS.forEach(v => loader.load(ASSET + `assets/sprites/${kind}-${v}.webp`, tex => {
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; u.tex[v] = tex; imgs[v] = tex.image;
+    if (++loaded === VIEWS.length) {
+      const maxH = Math.max(...VIEWS.map(k => imgs[k].height));
+      u.px = cfg.h / maxH; u.setView(u.want || 'front');
+    }
+  }));
+  return g;
+}
+
+// 걷는 방향(화면 기준) → 보여 줄 그림. 대각선에서 그림이 깜빡이지 않게 여유를 둬요.
+function wantView(u, mx, mz) {
+  if (Math.abs(mx) < 0.05 && Math.abs(mz) < 0.05) return;
+  u.heading = Math.atan2(mx, mz);
+  const side = Math.abs(mx), depth = Math.abs(mz);
+  const cur = u.want;
+  const isSide = cur === 'left' || cur === 'right';
+  const k = isSide ? 0.7 : 1.4;     // 지금 보이는 쪽을 조금 더 오래 유지
+  if (side > depth * k) u.want = mx < 0 ? 'left' : 'right';
+  else u.want = mz < 0 ? 'back' : 'front';
+}
+function animatePuppet(obj, mag, dt, t) {
+  const u = obj.userData; if (!u.view) return;
+  // 몸 돌리기: 가로로 접혔다가 새 그림으로 펴져요
+  if (u.want !== u.view && u.turn === 0) { u.turn = 1; u.pending = u.want; }
+  let sx = 1;
+  if (u.turn > 0) {
+    u.turn = Math.max(0, u.turn - dt / 0.18);
+    const p = 1 - u.turn;                // 0 → 1
+    if (p >= 0.5 && u.pending) { u.setView(u.pending); u.pending = null; }
+    sx = Math.max(0.08, Math.abs(Math.cos(p * Math.PI)));
+  }
+  const moving = mag > 0.05;
+  u.walk += dt * (moving ? 11 * Math.max(0.6, mag) : 0);
+  const s = Math.sin(u.walk);
+  let y = 0, rz = 0, sy = 1;
+  if (moving) {
+    y = Math.abs(s) * 0.07 * u.cfg.h;          // 통통 튀는 걸음
+    rz = s * 0.055;                              // 좌우로 살짝 흔들
+    sy = 1 - Math.abs(Math.cos(u.walk)) * 0.035; // 착지할 때 살짝 눌림
+  } else {
+    sy = 1 + Math.sin(t / 520 + u.wobble) * 0.012; // 숨쉬기
+    rz = Math.sin(t / 1300 + u.wobble) * 0.012;
+  }
+  u.body.position.y += (y - u.body.position.y) * Math.min(1, dt * 18);
+  u.body.rotation.z += (rz - u.body.rotation.z) * Math.min(1, dt * 14);
+  u.body.scale.set(sx * (2 - sy), sy, 1);
+  u.shadow.material.opacity = 0.75 - u.body.position.y * 2;
+}
+
+function labelPlaque(no, text) {
+  const cv = document.createElement('canvas'); cv.width = 768; cv.height = 192;
+  const tex = canvasTex(cv);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.475), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+  function draw(state) {
+    const g = cv.getContext('2d'); g.clearRect(0, 0, 768, 192);
+    g.fillStyle = '#5a3a24'; roundRect(g, 4, 4, 760, 184, 34); g.fill();
+    g.fillStyle = state === 'locked' ? '#3a4058' : '#1f2f5a'; roundRect(g, 16, 16, 736, 160, 26); g.fill();
+    g.strokeStyle = 'rgba(242,193,78,.9)'; g.lineWidth = 5; roundRect(g, 24, 24, 720, 144, 22); g.stroke();
+    g.fillStyle = '#f2c14e'; g.beginPath(); g.arc(104, 96, 50, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#1f2f5a'; g.font = '64px "Jua", "Pretendard", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(no, 104, 100);
+    g.fillStyle = '#fff3dc'; g.font = '72px "Jua", "Pretendard", sans-serif'; g.textAlign = 'left'; g.fillText(text, 178, 100);
+    g.font = '58px sans-serif'; g.textAlign = 'right';
+    if (state === 'locked') g.fillText('🔒', 724, 100);
+    if (state === 'done') g.fillText('✅', 724, 100);
+    tex.needsUpdate = true;
+  }
+  draw('open');
+  return { mesh, draw };
+}
+function signSprite(text, w = 2.2) {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const g = cv.getContext('2d');
+  g.fillStyle = 'rgba(31,47,90,.92)'; roundRect(g, 4, 4, 504, 120, 40); g.fill();
+  g.strokeStyle = '#f2c14e'; g.lineWidth = 6; roundRect(g, 4, 4, 504, 120, 40); g.stroke();
+  g.fillStyle = '#fff3dc'; g.font = '60px "Jua", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 256, 68);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(cv), depthTest: false }));
+  sp.scale.set(w, w / 4, 1); sp.renderOrder = 12; return sp;
+}
+
+function plant() {
+  const g = new THREE.Group();
+  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.22, 0.45, 8), lam(0xd9c7a8)); pot.position.y = 0.22;
+  const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 0), lam(0x4f8a3a)); leaf.position.y = 0.8;
+  const leaf2 = new THREE.Mesh(new THREE.IcosahedronGeometry(0.3, 0), lam(0x6aa045)); leaf2.position.set(0.15, 1.15, 0.05);
+  g.add(pot, leaf, leaf2); return g;
+}
+function lantern() {
+  const g = new THREE.Group();
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.34, 0.12), new THREE.MeshBasicMaterial({ color: 0xffd37a }));
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.06, 0.16), lam(C.woodDark)); cap.position.y = 0.2;
+  g.add(box, cap); return g;
+}
+function glassCase(w, d, h) {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.BoxGeometry(w, 0.8, d), lam(C.woodDark)); base.position.y = 0.4;
+  const band = new THREE.Mesh(new THREE.BoxGeometry(w + 0.02, 0.18, d + 0.02), lam(C.teal)); band.position.y = 0.25;
+  const top = new THREE.Mesh(new THREE.BoxGeometry(w - 0.08, 0.05, d - 0.08), lam(0xe9e1cf)); top.position.y = 0.83;
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.04, h, d - 0.04), new THREE.MeshLambertMaterial({ color: 0xcfe8ff, transparent: true, opacity: 0.22, depthWrite: false }));
+  glass.position.y = 0.8 + h / 2;
+  const glow = new THREE.PointLight(0xffd59a, 2, 2.2, 1.6); glow.position.y = 0.8 + h - 0.1;
+  g.add(base, band, top, glass, glow); return g;
+}
+
+export function createWorld(canvas, { avatar = 'girl', onNear = () => {}, onStep = () => {}, isOpen = null, assetBase = '' } = {}) {
+  ASSET = assetBase;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x121a33);
+  scene.fog = new THREE.Fog(0x121a33, 15, 32);
+  const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 80);
+
+  scene.add(new THREE.HemisphereLight(0xffe9c8, 0x4a3a2a, 1.0));
+  const dir = new THREE.DirectionalLight(0xffdcaa, 0.9); dir.position.set(-5, 8, 9); scene.add(dir);
+
+  // 바닥 · 벽
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 6), new THREE.MeshLambertMaterial({ map: makeFloorTexture() }));
+  floor.rotation.x = -Math.PI / 2; scene.add(floor);
+  // 맵 시안처럼 복도 가운데를 따라 빛나는 금빛 줄
+  const glowLine = new THREE.Mesh(new THREE.PlaneGeometry(36, 0.14), new THREE.MeshBasicMaterial({ color: 0xffc55a, transparent: true, opacity: 0.85 }));
+  glowLine.rotation.x = -Math.PI / 2; glowLine.position.set(1, 0.012, 0.35); scene.add(glowLine);
+  const glowWide = new THREE.Mesh(new THREE.PlaneGeometry(36, 0.9), new THREE.MeshBasicMaterial({ color: 0xffb340, transparent: true, opacity: 0.13, depthWrite: false }));
+  glowWide.rotation.x = -Math.PI / 2; glowWide.position.set(1, 0.011, 0.35); scene.add(glowWide);
+
+  const wallM = new THREE.MeshLambertMaterial({ map: makeWallTexture() }), wainM = lam(C.teal), trimM = lam(C.woodDark);
+  const north = new THREE.Mesh(new THREE.BoxGeometry(40, 3.4, 0.3), wallM); north.position.set(0, 1.7, -3.15); scene.add(north);
+  const northW = new THREE.Mesh(new THREE.BoxGeometry(40, 0.9, 0.34), wainM); northW.position.set(0, 0.45, -3.12); scene.add(northW);
+  const northT = new THREE.Mesh(new THREE.BoxGeometry(40, 0.08, 0.38), trimM); northT.position.set(0, 0.92, -3.1); scene.add(northT);
+  const south = new THREE.Mesh(new THREE.BoxGeometry(40, 0.85, 0.3), wainM); south.position.set(0, 0.42, 3.15); scene.add(south);
+  const southTop = new THREE.Mesh(new THREE.BoxGeometry(40, 0.08, 0.4), trimM); southTop.position.set(0, 0.88, 3.15); scene.add(southTop);
+  for (const x of [-20.15, 20.15]) {
+    const end = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.4, 6.6), wallM); end.position.set(x, 1.7, 0); scene.add(end);
+    const endW = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.9, 6.6), wainM); endW.position.set(x, 0.45, 0); scene.add(endW);
+  }
+  // 벽등
+  for (const x of [-15.5, -12.2, -7.8, -1, 0.8, 5.2, 12, 16.5]) { const l = lantern(); l.position.set(x, 2.1, -2.95); scene.add(l); }
+  // 천장 조명
+  for (const x of [-16, -8, 0, 8, 16]) {
+    const pl = new THREE.PointLight(0xffc874, 12, 9, 1.6); pl.position.set(x, 2.9, 0); scene.add(pl);
+  }
+
+  // 시대 띠: 방을 풀 때마다 색이 채워져요 (구석기 → 신석기 → 청동기 → 고조선)
+  const eraCols = ['#b9773c', '#5f9a5a', '#3f8f8c', '#c9a040'];
+  const eraNames = ['구석기', '신석기', '청동기', '고조선'];
+  const eraBand = [];
+  for (let i = 0; i < 4; i++) {
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 96; const tex = canvasTex(cv);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.49), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+    m.position.set([-6.5, -2.2, 7.6, 11.9][i], 2.92, -2.98);
+    scene.add(m);
+    eraBand.push({ cv, tex, draw(on) {
+      const g = cv.getContext('2d'); g.clearRect(0, 0, 512, 96);
+      g.fillStyle = on ? eraCols[i] : '#5b5f70'; roundRect(g, 4, 8, 504, 80, 40); g.fill();
+      g.strokeStyle = on ? '#fff1c4' : '#8a8ea0'; g.lineWidth = 5; roundRect(g, 4, 8, 504, 80, 40); g.stroke();
+      g.fillStyle = on ? '#fffaf0' : '#b9bccb'; g.font = '50px "Jua", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText((on ? '★ ' : '') + eraNames[i], 256, 52); tex.needsUpdate = true;
+    } });
+  }
+
+  // ★ 로비: 내일 특별 전시 진열장, 뒤죽박죽 연표 게시판, 기념품 진열대
+  const lobbyCase = glassCase(1.6, 1.0, 0.9); lobbyCase.position.set(-17.6, 0, -2.2); scene.add(lobbyCase);
+  {
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const g = cv.getContext('2d');
+    g.fillStyle = '#f6ead2'; roundRect(g, 4, 4, 248, 120, 14); g.fill(); g.strokeStyle = '#2f6f6a'; g.lineWidth = 5; roundRect(g, 4, 4, 248, 120, 14); g.stroke();
+    g.fillStyle = '#245653'; g.font = '40px "Jua", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('내일 특별 전시', 128, 66);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.31), new THREE.MeshBasicMaterial({ map: canvasTex(cv) }));
+    sign.position.set(-17.6, 1.05, -2.0); sign.rotation.x = -0.25; scene.add(sign);
+    lobbyCase.userData.sign = { cv, sign };
+  }
+  const board = new THREE.Group(); board.position.set(-14.6, 1.95, -2.97); scene.add(board);
+  board.add(new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.35, 0.08), lam(C.woodDark)));
+  const felt = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.15), lam(0x245653)); felt.position.z = 0.05; board.add(felt);
+  const cardCols = [0xc9a6e0, 0xf3d68a, 0x9fd8b0, 0xef9fb1];
+  const boardCards = cardCols.map((c, i) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.42), lam(c)); m.position.set(-0.6 + (i % 2) * 1.0 + (i >= 2 ? 0.2 : 0), i < 2 ? 0.22 : -0.24, 0.07); m.rotation.z = [-0.08, 0.06, -0.04, 0.09][i];
+    board.add(m); return m;
+  });
+  const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.06, 0.3), lam(C.wood)); shelf.position.set(-14.6, 1.05, -2.85); scene.add(shelf);
+  const letter = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.03), lam(0xf4e6c4)); letter.position.set(-14.6, 1.22, -2.8); letter.rotation.x = -0.2; scene.add(letter);
+  const seal = new THREE.Mesh(new THREE.CircleGeometry(0.06, 16), lam(0x7b3fa0)); seal.position.set(-14.6, 1.22, -2.78); seal.rotation.x = -0.2; scene.add(seal);
+  // 기념품 진열대 (까악 자리)
+  const stand = new THREE.Group(); stand.position.set(-15.9, 0, 2.55); scene.add(stand);
+  const st1 = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.85, 0.55), lam(0x9a3a2a)); st1.position.y = 0.42; stand.add(st1);
+  const st2 = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.06, 0.6), lam(C.cream)); st2.position.y = 0.87; stand.add(st2);
+  for (let i = 0; i < 4; i++) { const sv = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.3, 6), lam(0x5f8f6a)); sv.position.set(-0.55 + i * 0.36, 1.05, 0); stand.add(sv); }
+  const standSign = signSprite('기념품점', 1.1); standSign.position.set(-16.0, 1.35, 2.75); scene.add(standSign);
+  [[-19.2, -2.5], [-19.2, 2.5], [-12.5, 2.6], [13.5, -2.6], [7.0, 2.55]].forEach(([x, z]) => { const p = plant(); p.position.set(x, 0, z); scene.add(p); });
+
+  // 문
+  const doors = {};
+  for (const s of SPOTS) {
+    if (s.face === 'floor') continue;
+    const g = new THREE.Group();
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.55, 0.22), lam(C.woodDark)); frame.position.y = 1.27;
+    const leafM = lam(s.id === 'lab' ? 0x7a4a2c : C.tealDark, { emissive: 0x000000 });
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.45, 2.35, 0.24), leafM); leaf.position.y = 1.17;
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), lam(C.gold)); knob.position.set(0.5, 1.1, 0.15);
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.55), new THREE.MeshBasicMaterial({ color: 0xffc874 })); glass.position.set(0, 1.78, 0.13);
+    g.add(frame, leaf, knob, glass);
+    // 시대마다 다른 문 장식
+    if (s.deco === 'cave') {
+      for (let i = 0; i < 11; i++) {
+        const a = Math.PI * i / 10, r = 1.25;
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28 + (i % 3) * 0.05, 0), lam([0xb08a5e, 0x9c7a52, 0xc29a68][i % 3]));
+        rock.position.set(Math.cos(a) * r, 1.2 + Math.sin(a) * 1.5, 0.15); rock.rotation.set(i, i * 2, 0); g.add(rock);
+      }
+    }
+    if (s.deco === 'dolmen') {
+      const capStone = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.28, 0.5), lam(0xa79b88)); capStone.position.set(0, 2.68, 0.2); capStone.rotation.z = 0.03; g.add(capStone);
+      for (const x of [-1.05, 1.05]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.35, 2.5, 0.4), lam(0x9b8f7c)); leg.position.set(x, 1.25, 0.2); g.add(leg); }
+    }
+    const plaque = labelPlaque(s.no, s.label); plaque.mesh.position.set(0, 3.05, 0.25); g.add(plaque.mesh);
+    if (s.deco === 'cave' || s.deco === 'dolmen') plaque.mesh.position.y = 3.12;
+    if (s.face === 'n') g.position.set(s.x, 0, -3.0);
+    if (s.face === 's') {
+      g.position.set(s.x, 0, 3.0); g.rotation.y = Math.PI; frame.scale.y = 0.35; frame.position.y = 0.45; leaf.visible = glass.visible = knob.visible = false;
+      plaque.mesh.position.set(0, 1.35, -0.45); plaque.mesh.rotation.set(0.3, Math.PI, 0); plaque.mesh.scale.setScalar(0.8);
+      // 아래쪽 방 입구: 바닥에 시대 색 깔개
+      const rug = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.7), lam(s.deco === 'hut' ? 0x6f9a4a : 0x9a7a3a));
+      rug.rotation.x = -Math.PI / 2; rug.position.set(0, 0.014, 0.55); g.add(rug);
+    }
+    if (s.face === 'e') { g.position.set(20.0, 0, s.z); g.rotation.y = -Math.PI / 2; }
+    scene.add(g);
+    doors[s.id] = { group: g, leafM, plaque };
+  }
+
+  // 땅굴 자국: 연구실 쪽에서 고조선관 쪽으로 이어지는 흙 줄 (2번 방을 풀면 또렷해져요)
+  const ridgeM = new THREE.MeshLambertMaterial({ color: C.soil, transparent: true, opacity: 0.18 });
+  const ridge = new THREE.Group();
+  for (let i = 0; i < 26; i++) {
+    const t = i / 25, x = 18.6 - t * 9.6, z = 0.9 + Math.sin(t * 5) * 0.25 + t * 1.25;
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), ridgeM); b.scale.set(1.3, 0.28, 0.9); b.position.set(x, 0.02, z); ridge.add(b);
+  }
+  scene.add(ridge);
+
+  // 플레이어 · 히로 · 복도 사람들
+  let player = makePuppet(avatar === 'boy' ? 'boy' : 'girl'); player.position.set(-16.5, 0, 0.6); scene.add(player);
+  const gecko = makePuppet('hiro'); gecko.position.set(-17.4, 0, 1.1); scene.add(gecko);
+  const npcs = {
+    kkaak: { obj: makePuppet('kkaak'), name: '까악', home: new THREE.Vector3(-14.2, 0, 2.15) },
+    beomsu: { obj: makePuppet('beomsu'), name: '범수', home: new THREE.Vector3(-6, 0, 1.6), patrol: [-12, 15], dir: 1, pause: 0 },
+  };
+  for (const n of Object.values(npcs)) { n.obj.position.copy(n.home); scene.add(n.obj); n.obj.userData.want = 'front'; }
+  const npcTags = {};
+  for (const [id, n] of Object.entries(npcs)) { const tag = signSprite('💬 ' + n.name, 1.3); tag.visible = false; scene.add(tag); npcTags[id] = tag; }
+
+  const marker = new THREE.Mesh(new THREE.RingGeometry(0.25, 0.35, 20), new THREE.MeshBasicMaterial({ color: C.gold, transparent: true, opacity: 0.8 }));
+  marker.rotation.x = -Math.PI / 2; marker.position.y = 0.03; marker.visible = false; scene.add(marker);
+
+  let stage = 0, running = false, raf = 0, last = 0, stepT = 0;
+  const input = { x: 0, z: 0 };
+  let target = null, nearId = null;
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+  const focus = new THREE.Vector3(-16.5, 0, 0.3);
+  const ZMIN = -1.55, ZMAX = 2.3, XMIN = -19.2, XMAX = 19.2;
+
+  function available(id) {
+    if (isOpen) return isOpen(id, stage);
+    const order = ['paleo', 'neo', 'bronze', 'gojoseon', 'lab'];
+    const i = order.indexOf(id); return i >= 0 && stage >= i;
+  }
+  function spotPos(s) {
+    if (s.face === 'n') return new THREE.Vector3(s.x, 0, -2.0);
+    if (s.face === 's') return new THREE.Vector3(s.x, 0, 2.1);
+    if (s.face === 'e') return new THREE.Vector3(18.9, 0, 0);
+    return new THREE.Vector3(s.x, 0, s.z);
+  }
+  function setStage(n) {
+    stage = n;
+    const order = ['paleo', 'neo', 'bronze', 'gojoseon', 'lab'];
+    for (const s of SPOTS) {
+      const d = doors[s.id]; if (!d) continue;
+      const i = order.indexOf(s.id);
+      d.plaque.draw(stage > i ? 'done' : available(s.id) ? 'open' : 'locked');
+    }
+    eraBand.forEach((b, i) => b.draw(stage > i));
+    ridgeM.opacity = stage >= 2 ? 0.95 : 0.16;
+    nearId = '__reset';
+  }
+  function setAvatar(kind) {
+    const p = player.position.clone();
+    scene.remove(player); player = makePuppet(kind === 'boy' ? 'boy' : 'girl'); player.position.copy(p); scene.add(player);
+  }
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return;
+    renderer.setSize(w, h, false); camera.aspect = w / h;
+    camera.fov = w / h < 1 ? 62 : 46; camera.updateProjectionMatrix();
+  }
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  function tapAt(clientX, clientY) {
+    const r = canvas.getBoundingClientRect();
+    ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const hit = ray.intersectObject(floor)[0];
+    if (hit) { target = hit.point.clone(); target.x = clamp(target.x, XMIN, XMAX); target.z = clamp(target.z, ZMIN, ZMAX); marker.position.set(target.x, 0.03, target.z); marker.visible = true; }
+  }
+  // 범수: 손전등을 들고 복도를 천천히 오가요 (가끔 멈춰서 앞을 봐요)
+  function updateNpcs(dt, t) {
+    const b = npcs.beomsu, o = b.obj, u = o.userData;
+    const playerNear = o.position.distanceTo(player.position) < 2.2;
+    let mag = 0;
+    if (b.pause > 0 || playerNear) { b.pause = Math.max(0, b.pause - dt); u.want = playerNear ? 'front' : u.want; }
+    else {
+      o.position.x += b.dir * 1.25 * dt; mag = 0.55;
+      wantView(u, b.dir, 0);
+      if (o.position.x > b.patrol[1]) { b.dir = -1; b.pause = 1.6; u.want = 'front'; }
+      if (o.position.x < b.patrol[0]) { b.dir = 1; b.pause = 1.6; u.want = 'front'; }
+    }
+    animatePuppet(o, mag, dt, t);
+    const k = npcs.kkaak.obj; k.userData.want = 'front';
+    animatePuppet(k, 0, dt, t);
+    // 까악: 기념품을 정리하다 고개를 갸웃
+    k.userData.body.rotation.z = Math.sin(t / 900) > 0.85 ? 0.12 : k.userData.body.rotation.z;
+    for (const [id, n] of Object.entries(npcs)) {
+      const tag = npcTags[id]; tag.position.set(n.obj.position.x, PUPPETS[id].h + 0.45, n.obj.position.z);
+      tag.visible = nearId === 'npc-' + id;
+    }
+  }
+
+  function tick(t) {
+    if (!running) return;
+    raf = requestAnimationFrame(tick);
+    const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t;
+    let mx = input.x, mz = input.z;
+    if (Math.hypot(mx, mz) > 0.15) { target = null; marker.visible = false; }
+    else if (target) {
+      const dx = target.x - player.position.x, dz = target.z - player.position.z, d = Math.hypot(dx, dz);
+      if (d < 0.15) { target = null; marker.visible = false; mx = mz = 0; } else { mx = dx / d; mz = dz / d; }
+    } else { mx = mz = 0; }
+    const mag = Math.min(1, Math.hypot(mx, mz));
+    if (mag > 0.05) {
+      player.position.x = clamp(player.position.x + mx * 4.2 * dt, XMIN, XMAX);
+      player.position.z = clamp(player.position.z + mz * 4.2 * dt, ZMIN, ZMAX);
+      wantView(player.userData, mx, mz);
+      stepT += dt * mag; if (stepT > 0.32) { stepT = 0; onStep(); }
+    } else stepT = 0.28;
+    animatePuppet(player, mag, dt, t);
+    // 히로는 탐정 뒤쪽에서 졸졸 따라와요
+    const pv = player.userData.view;
+    const off = pv === 'right' ? [-1.0, 0.35] : pv === 'left' ? [1.0, 0.35] : pv === 'back' ? [0.7, 0.9] : [-0.9, 0.3];
+    const behind = new THREE.Vector3(player.position.x + off[0], 0, clamp(player.position.z + off[1], ZMIN, ZMAX + 0.3));
+    const gd = behind.clone().sub(gecko.position); gd.y = 0;
+    const gl = gd.length(), gm = gl > 0.12 ? Math.min(1, gl * 1.4) : 0;
+    if (gm > 0) { gecko.position.addScaledVector(gd, Math.min(1, dt * 3.5)); if (gl > 0.35) wantView(gecko.userData, gd.x, gd.z); }
+    else gecko.userData.want = player.userData.want === 'back' ? 'back' : gecko.userData.want;
+    animatePuppet(gecko, gm, dt, t);
+    updateNpcs(dt, t);
+    // 카메라
+    const k = 1 - Math.exp(-dt * 4);
+    focus.x += (player.position.x - focus.x) * k; focus.z += (player.position.z * 0.5 - focus.z) * k;
+    camera.position.set(clamp(focus.x, -15.5, 15.5), 5.4, focus.z + 7.4); camera.lookAt(clamp(focus.x, -15.5, 15.5), 1.0, focus.z - 0.4);
+    const pulse = 0.5 + 0.5 * Math.sin(t / 300);
+    marker.material.opacity = 0.4 + pulse * 0.5;
+    glowLine.material.opacity = 0.65 + pulse * 0.25;
+    // 가까운 곳 찾기 (문·로비·사람)
+    let best = null, bd = 1.9;
+    const cands = SPOTS.map(s => ({ s, p: spotPos(s) }));
+    for (const [id, n] of Object.entries(npcs)) cands.push({ s: { id: 'npc-' + id, npc: id, label: n.name }, p: n.obj.position, r: 1.6 });
+    for (const c of cands) {
+      let d = c.p.distanceTo(player.position); if (c.r) d *= 1.9 / c.r;
+      if (c.s.id === nearId) d -= 0.4;   // 지금 안내 중인 곳은 조금 더 오래 유지
+      if (d < bd) { bd = d; best = c.s; }
+    }
+    for (const s of SPOTS) { const d = doors[s.id]; if (d) d.leafM.emissive.setHex(available(s.id) ? (best === s ? 0x3a3010 : Math.round(pulse * 0x18) * 0x010100) : 0); }
+    const id = best ? best.id : null;
+    if (id !== nearId) { nearId = id; onNear(best ? { ...best, open: best.npc ? true : available(best.id) } : null); }
+    renderer.render(scene, camera);
+  }
+
+  window.addEventListener('resize', resize);
+  setStage(0);
+  if (document.fonts && document.fonts.load) document.fonts.load('72px Jua').then(() => setStage(stage)).catch(() => {});
+  return {
+    start() { if (running) return; running = true; last = 0; resize(); nearId = '__reset'; raf = requestAnimationFrame(tick); },
+    stop() { running = false; cancelAnimationFrame(raf); },
+    setStage, setAvatar, resize,
+    setInput(x, z) { input.x = x; input.z = z; },
+    tap: tapAt,
+    placeAt(id) {
+      const s = SPOTS.find(q => q.id === id); if (!s) return;
+      const p = spotPos(s);
+      player.position.set(clamp(p.x - (s.face === 'e' ? 1.2 : 0), XMIN, XMAX), 0, clamp(p.z * 0.6, ZMIN, ZMAX));
+      gecko.position.set(player.position.x - 0.9, 0, player.position.z + 0.35);
+      focus.set(player.position.x, 0, player.position.z * 0.5); target = null; marker.visible = false;
+      player.userData.want = 'front';
+    },
+    getPos() { return { x: player.position.x, z: player.position.z }; },
+    setPos(x, z) { player.position.set(x, 0, z); gecko.position.set(x - 0.9, 0, z + 0.35); focus.set(x, 0, z * 0.5); },
+  };
+}
