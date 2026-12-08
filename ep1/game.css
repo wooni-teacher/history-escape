@@ -341,3 +341,4 @@ button{font-family:inherit;border:none;cursor:pointer;color:inherit}
 #panel{z-index:56}
 
 .room-npc3d{position:absolute;transform:translate(-50%,-93%);aspect-ratio:0.62;cursor:pointer;pointer-events:auto}
+.rec-wave.paused i{animation-play-state:paused;opacity:.45}

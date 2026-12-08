@@ -34,6 +34,49 @@ async function go(id, setup) {
 
 function hideNpc3d() { import('./roomnpc.js').then(m => m.hideRoomNpc()).catch(() => {}); }
 
+/* ---------------- 곰이의 녹음 (기기의 한국어 음성으로 읽어 줘요) ---------------- */
+const GOMI_TAPE = [
+  '아, 아. 녹음 시작합니다. 밤 아홉 시, 해설 연습이에요.',
+  '하늘의 신 환인의 아들 환웅이, 바람과 비와 구름을 다스리는 신하들을 거느리고 땅으로 내려왔어요.',
+  '곰과 호랑이가 사람이 되게 해 달라고 빌었어요. 호랑이는 중간에 포기했지만, 곰은 끝까지 참아 웅녀가 되었지요.',
+  '환웅과 웅녀가 낳은 단군왕검이 아사달에 도읍하고, 나라 이름을 조선이라 했답니다.',
+  '음… 한 번 더 처음부터 해 볼까요? 하늘의 신 환인의 아들 환웅이…',
+];
+let voiceOn = false;
+function speaking() { return voiceOn; }
+function koVoice() {
+  const vs = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
+  return vs.find(v => /ko[-_]KR/i.test(v.lang) && /female|여|yuna|sun|heami|google/i.test(v.name)) || vs.find(v => /^ko/i.test(v.lang)) || null;
+}
+function stopVoice() {
+  if (!voiceOn) return; voiceOn = false;
+  try { speechSynthesis.cancel(); } catch (e) {}
+  sfx.tapeStop && sfx.tapeStop();
+  const b = document.getElementById('rec-play'), w = document.getElementById('rec-wave');
+  if (b) b.textContent = '▶ 녹음 듣기'; if (w) w.classList.add('paused');
+}
+function playRecording(btn, wave) {
+  if (!('speechSynthesis' in window)) { toast('이 기기에서는 소리를 들을 수 없어요'); return; }
+  if (isMuted()) { toast('🔇 소리가 꺼져 있어요. 오른쪽 위 소리 버튼을 켜 주세요'); return; }
+  speechSynthesis.cancel();
+  voiceOn = true; btn.textContent = '■ 멈추기'; wave.classList.remove('paused');
+  sfx.tapeStart && sfx.tapeStart();
+  const v = koVoice(); let i = 0;
+  const line = document.getElementById('rec-line');
+  const next = () => {
+    if (!voiceOn) return;
+    if (i >= GOMI_TAPE.length) { stopVoice(); if (line) line.textContent = '9시부터 11시까지, 이런 연습 소리가 끊김 없이 이어져요.'; return; }
+    const u = new SpeechSynthesisUtterance(GOMI_TAPE[i++]);
+    u.lang = 'ko-KR'; if (v) u.voice = v;
+    u.pitch = 0.75; u.rate = 0.92; u.volume = 1;   // 곰이답게 낮고 느긋한 목소리
+    u.onend = () => setTimeout(next, 350); u.onerror = () => stopVoice();
+    if (line) line.textContent = '"' + GOMI_TAPE[i - 1] + '"';
+    speechSynthesis.speak(u);
+  };
+  next();
+}
+if ('speechSynthesis' in window) { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); }
+
 /* ---------------- 대화 ---------------- */
 let dlgResolve = null, typing = null;
 function portraitOf(who) { return who === 'player' ? PEOPLE[S.avatar || 'girl'] : PEOPLE[who] || PEOPLE.narr; }
@@ -85,7 +128,7 @@ function showPanel(html, mount) {
     $('panel-body').innerHTML = html;
     $('panel').classList.remove('hidden');
     if (mount) mount($('panel-body'));
-    panelClose = () => { $('panel').classList.add('hidden'); panelClose = null; sfx.page(); res(); };
+    panelClose = () => { stopVoice(); $('panel').classList.add('hidden'); panelClose = null; sfx.page(); res(); };
   });
 }
 function showCard(id, head = '증거 획득!') {
@@ -455,8 +498,13 @@ async function hotspot(hid) {
     case 'recorder':
       if (!solved) return before('곰이 해설사님의 녹음기예요. 잠겨 있어서 아직 들을 수 없어요.');
       return showPanel(`<h3>🎙️ 곰이의 녹음</h3><div class="cctv"><div><span class="rec">● REC</span> 21:00 ~ 23:00 · 해설 연습</div>
-        <div class="rec-wave">${Array.from({ length: 28 }, (_, i) => `<i style="height:${18 + ((i * 37) % 40)}px;animation-delay:${(i % 7) * 0.12}s"></i>`).join('')}</div>
-        <div>"하늘의 신 환인의 아들 환웅이…" 2시간 동안 연습 소리가 끊김 없이 이어져요.</div></div>`);
+        <div class="rec-wave" id="rec-wave">${Array.from({ length: 28 }, (_, i) => `<i style="height:${18 + ((i * 37) % 40)}px;animation-delay:${(i % 7) * 0.12}s"></i>`).join('')}</div>
+        <div id="rec-line">"하늘의 신 환인의 아들 환웅이…" 2시간 동안 연습 소리가 끊김 없이 이어져요.</div></div>
+        <div style="text-align:center;margin-top:14px"><button class="btn gold big" id="rec-play">▶ 녹음 듣기</button></div>`, body => {
+        const btn = body.querySelector('#rec-play'), wave = body.querySelector('#rec-wave');
+        wave.classList.add('paused');
+        btn.onclick = () => { unlockAudio(); if (speaking()) { stopVoice(); return; } playRecording(btn, wave); };
+      });
     case 'log':
       if (!solved) return before('두지 연구원님 작업 일지예요. 연표를 바로잡으면 자세히 볼 수 있을 것 같아요.');
       return showPanel(`<h3>📋 두지의 작업 일지</h3><div class="sheet"><table class="dtable"><tr><th>시각</th><th>9시</th><th>10시</th><th>11시</th></tr>

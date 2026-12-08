@@ -49,7 +49,22 @@ function noise(start, dur, { type = 'lowpass', freq = 800, q = 1, vol = 0.3, swe
 }
 
 let stepAlt = false;
+let tapeNode = null;
 export const sfx = {
+  // 낡은 녹음기 '치익' 소리 (녹음을 듣는 동안 깔려요)
+  tapeStart() {
+    if (!ready() || tapeNode) return;
+    const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 3200; f.Q.value = 0.6;
+    const g = ctx.createGain(); g.gain.value = 0.035;
+    s.connect(f).connect(g).connect(master); s.start();
+    const t = ctx.currentTime; tone(1000, t, 0.08, { type: 'square', vol: 0.05 });  // 딸깍
+    tapeNode = s;
+  },
+  tapeStop() {
+    if (!tapeNode) return; try { tapeNode.stop(); } catch (e) {} tapeNode = null;
+    if (ready()) tone(800, ctx.currentTime, 0.06, { type: 'square', vol: 0.05 });
+  },
   // 걸을 때 발자국 소리 (번갈아 높낮이가 달라요)
   step() {
     if (!ready()) return; const t = ctx.currentTime; stepAlt = !stepAlt;
