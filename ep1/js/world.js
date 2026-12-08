@@ -1,6 +1,7 @@
 // 3D 선사관 별관 — 평면도(맵) 시안 기준
 // 왼쪽 끝 로비(★) → 위 1 구석기관 · 아래 2 신석기관 · 위 3 청동기관 · 아래 4 고조선관 → 오른쪽 끝 5 연구실
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const C = {
   stone: 0xe3cfa8, stoneDark: 0xc7ae84, teal: 0x2f6f6a, tealDark: 0x245653, wood: 0x8a5a36, woodDark: 0x5e3a22,
@@ -64,6 +65,31 @@ function softShadow() {
 }
 
 const loader = new THREE.TextureLoader();
+// 3D 모델 (Idle·Walk 동작이 들어 있는 GLB, 앞쪽이 +Z). 있으면 그림 대신 모델로 보여 줘요.
+const MODELS = {
+  girl: { url: 'assets/models/detective-girl.glb', height: 1.72 },
+  boy:  { url: 'assets/models/detective-boy.glb',  height: 1.72 },
+};
+const gltfLoader = new GLTFLoader();
+function attachModel(group, kind) {
+  const m = MODELS[kind]; if (!m) return;
+  gltfLoader.load(ASSET + m.url, gltf => {
+    const u = group.userData, model = gltf.scene;
+    const box = new THREE.Box3().setFromObject(model), size = box.getSize(new THREE.Vector3());
+    const k = m.height / size.y; model.scale.setScalar(k);
+    model.position.y = -box.min.y * k;
+    const holder = new THREE.Group(); holder.add(model); holder.rotation.y = u.heading || 0; group.add(holder);
+    const mixer = new THREE.AnimationMixer(model);
+    const clip = n => gltf.animations.find(a => a.name.toLowerCase() === n);
+    const idle = clip('idle') ? mixer.clipAction(clip('idle')) : null;
+    const walk = clip('walk') ? mixer.clipAction(clip('walk')) : null;
+    if (idle) { idle.play(); idle.setEffectiveWeight(1); }
+    if (walk) { walk.play(); walk.setEffectiveWeight(0); }
+    Object.assign(u, { model: holder, mixer, aIdle: idle, aWalk: walk, walkW: 0 });
+    u.body.visible = false;
+    u.shadow.scale.set(0.9, 0.5, 1);
+  }, undefined, err => console.warn('3D 모델을 불러오지 못해 그림 캐릭터로 보여 줘요:', m.url, err));
+}
 let ASSET = '';
 // 카메라가 내려다보는 각도만큼 그림을 뒤로 눕혀서, 비스듬히 납작해 보이지 않게 해요
 const CAM_PITCH = Math.atan2(3.6, 6.8);
@@ -100,8 +126,10 @@ function makePuppet(kind) {
     if (++loaded === VIEWS.length) {
       const maxH = Math.max(...VIEWS.map(k => imgs[k].height));
       u.px = cfg.h / maxH; u.setView(u.want || 'front');
+      if (u.model) u.body.visible = false;
     }
   }));
+  attachModel(g, kind);
   return g;
 }
 
@@ -153,7 +181,20 @@ function deform(u, ph, amt, breathe) {
   u.geo.attributes.position.needsUpdate = true;
 }
 function animatePuppet(obj, mag, dt, t) {
-  const u = obj.userData; if (!u.view) return;
+  const u = obj.userData;
+  if (u.model) {
+    // 3D 모델: 걷기·서 있기 동작을 부드럽게 섞고, 가는 방향으로 몸을 돌려요
+    const moving = mag > 0.05;
+    u.walkW += ((moving ? 1 : 0) - u.walkW) * Math.min(1, dt * 8);
+    if (u.aWalk) { u.aWalk.setEffectiveWeight(u.walkW); u.aWalk.timeScale = 0.85 + mag * 0.4; }
+    if (u.aIdle) u.aIdle.setEffectiveWeight(1 - u.walkW);
+    u.mixer.update(dt);
+    let dr = (u.heading || 0) - u.model.rotation.y;
+    while (dr > Math.PI) dr -= Math.PI * 2; while (dr < -Math.PI) dr += Math.PI * 2;
+    u.model.rotation.y += dr * Math.min(1, dt * 10);
+    return;
+  }
+  if (!u.view) return;
   // 몸 돌리기: 납작해지지 않게, 살짝 뛰어오르며 새 방향 그림으로 바뀌어요
   if (u.want !== u.view && u.turn === 0) { u.turn = 1; u.pending = u.want; }
   let sx = 1, hop = 0;
@@ -241,6 +282,7 @@ export function createWorld(canvas, { avatar = 'girl', onNear = () => {}, onStep
 
   scene.add(new THREE.HemisphereLight(0xffe9c8, 0x4a3a2a, 1.0));
   const dir = new THREE.DirectionalLight(0xffdcaa, 0.9); dir.position.set(-5, 8, 9); scene.add(dir);
+  const front = new THREE.DirectionalLight(0xfff1e0, 0.55); front.position.set(0, 3, 10); scene.add(front);  // 3D 캐릭터 얼굴이 어둡지 않게
 
   // 바닥 · 벽
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 6), new THREE.MeshLambertMaterial({ map: makeFloorTexture() }));
@@ -464,7 +506,7 @@ export function createWorld(canvas, { avatar = 'girl', onNear = () => {}, onStep
     } else stepT = 0.28;
     animatePuppet(player, mag, dt, t);
     // 히로는 탐정 뒤쪽에서 졸졸 따라와요
-    const pv = player.userData.view;
+    const pv = player.userData.want;
     const off = pv === 'right' ? [-1.0, 0.35] : pv === 'left' ? [1.0, 0.35] : pv === 'back' ? [0.7, 0.9] : [-0.9, 0.3];
     const behind = new THREE.Vector3(player.position.x + off[0], 0, clamp(player.position.z + off[1], ZMIN, ZMAX + 0.3));
     const gd = behind.clone().sub(gecko.position); gd.y = 0;
@@ -510,7 +552,7 @@ export function createWorld(canvas, { avatar = 'girl', onNear = () => {}, onStep
       player.position.set(clamp(p.x - (s.face === 'e' ? 1.2 : 0), XMIN, XMAX), 0, clamp(p.z * 0.6, ZMIN, ZMAX));
       gecko.position.set(player.position.x - 0.9, 0, player.position.z + 0.35);
       focus.set(player.position.x, 0, player.position.z * 0.5); target = null; marker.visible = false;
-      player.userData.want = 'front';
+      player.userData.want = 'front'; player.userData.heading = 0;
     },
     getPos() { return { x: player.position.x, z: player.position.z }; },
     setPos(x, z) { player.position.set(x, 0, z); gecko.position.set(x - 0.9, 0, z + 0.35); focus.set(x, 0, z * 0.5); },
