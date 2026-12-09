@@ -1,23 +1,7 @@
 .episode-art {
-  background: #121a33 url(art/episode-scenes.png) no-repeat;
-  background-size: 200% 200%;
+  background: #121a33 center / cover no-repeat;
 }
-.episode-art[data-art="palace"] { background-position: left top; }
-.episode-art[data-art="market"] { background-position: right top; }
-.episode-art[data-art="archive"] { background-position: left bottom; }
-.episode-art[data-art^="palace-"] { background-image: url(art/palace-rooms.png); }
-.episode-art[data-art^="market-"] { background-image: url(art/market-rooms.png); }
-.episode-art[data-art^="archive-"] { background-image: url(art/archive-rooms.png); }
-.episode-art[data-art*="-"] { background-size: 200% 300%; }
-.episode-art[data-art$="-1"] { background-position: left top; }
-.episode-art[data-art$="-2"] { background-position: right top; }
-.episode-art[data-art$="-3"] { background-position: left center; }
-.episode-art[data-art$="-4"] { background-position: right center; }
-.episode-art[data-art$="-5"] { background-position: left bottom; }
-.episode-art[data-art$="-6"] { background-position: right bottom; }
 #room-bg, #scene-bg { position: absolute; inset: 0; }
-#room-bg { transition: filter 450ms ease-out; }
-#room-bg.unlit { filter: brightness(.38) saturate(.74); }
 #arr-img { width: 132px; height: 74px; border: 3px solid #f2c14e; border-radius: 12px; flex-shrink: 0; }
 #scr-title .cover#cover-img { object-fit: contain; }
 .lockbox { background-image: linear-gradient(#142748, #101a32); }
@@ -37,4 +21,40 @@ body[data-episode="6"] .book .page.left { width: 100%; flex: 1; }
   .ogrid, .oslots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #arr-img { width: 86px; height: 54px; }
 }
-@media (prefers-reduced-motion: reduce) { #room-bg { transition: none; } }
+
+/* Each gallery atlas contains four panels, in reading order. */
+.episode-art[data-art$="-a0"], .episode-art[data-art$="-b0"] { background-position: 0 0; }
+.episode-art[data-art$="-a1"], .episode-art[data-art$="-b1"] { background-position: 100% 0; }
+.episode-art[data-art$="-a2"], .episode-art[data-art$="-b2"] { background-position: 0 100%; }
+.episode-art[data-art$="-a3"], .episode-art[data-art$="-b3"] { background-position: 100% 100%; }
+.episode-art[data-art^="original-4-a"] { background-image: url(original/04-atlas-a.webp); background-size: 200% 200%; }
+.episode-art[data-art^="original-4-b"] { background-image: url(original/04-atlas-b.webp); background-size: 200% 200%; }
+.episode-art[data-art="original-4-cover"] { background-image: url(original/04-cover.webp); }
+.episode-art[data-art^="original-5-a"] { background-image: url(original/05-atlas-a.webp); background-size: 200% 200%; }
+.episode-art[data-art^="original-5-b"] { background-image: url(original/05-atlas-b.webp); background-size: 200% 200%; }
+.episode-art[data-art="original-5-cover"] { background-image: url(original/05-cover.webp); }
+.episode-art[data-art^="original-6-a"] { background-image: url(original/06-atlas-a.webp); background-size: 200% 200%; }
+.episode-art[data-art^="original-6-b"] { background-image: url(original/06-atlas-b.webp); background-size: 200% 200%; }
+.episode-art[data-art="original-6-cover"] { background-image: url(original/06-cover.webp); }
+.episode-art[data-art="original-5-unlit"], .episode-art[data-art="original-5-lit"] {
+  background-image: url(original/05-electric.webp);
+  background-size: 100% 200%;
+  transition: background-position 0s;
+}
+.episode-art[data-art="original-5-unlit"] { background-position: center top; }
+.episode-art[data-art="original-5-lit"] { background-position: center bottom; }
+.episode-art[data-art="original-6-dawn"] { background-image: url(original/06-dawn.webp); }
+#room-npc.original-npc { filter: drop-shadow(0 5px 6px #1b1214a0); }
+.npc-views {
+  position: absolute; z-index: 2; display: flex; gap: 5px;
+  transform: translate(-50%, -50%);
+}
+.npc-views button {
+  border: 1px solid #d1ad61; border-radius: 50%; background: #172037e8; color: #ffebbb;
+  width: 32px; height: 32px; font-size: 23px; cursor: pointer; line-height: 1;
+}
+.npc-views button:focus-visible { outline: 2px solid #fff2c5; outline-offset: 2px; }
+.map-picture .episode-art, .lobby-image.episode-art { filter: none; }
+
+#nb-sus .sus img { object-fit: contain; }
+@media (prefers-reduced-motion: reduce) { #room-npc.original-npc { animation: none; } }

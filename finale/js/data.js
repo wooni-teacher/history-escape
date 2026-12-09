@@ -1,4 +1,6 @@
 import { episodes } from './episodes.js';
+import { layouts } from './concept-layout.js';
+import { episodeArtwork, originalPath } from './original-art.js';
 
 export const EP = Number(document.body.dataset.episode);
 export const config = episodes[EP];
@@ -6,7 +8,17 @@ export const A = '../finale/';
 export const SHARED = '../ep1/assets/';
 export const KEY = 'history-detective-ep' + EP + '-v1';
 export const FINAL_LABEL = config.archival ? '전시 완성하기' : '최종 추리하기';
-const art = EP === 5 ? 'market' : EP === 6 ? 'archive' : 'palace';
+const layout = layouts[EP];
+const artwork = await episodeArtwork(EP);
+export const TURNS = artwork.characters;
+const art = part => 'original-' + EP + '-' + part;
+const guides = [
+  ['allim', '알림', '대한 제국의 기록을 살펴보세요. 어디에서 외교권과 국권이 달라졌는지 읽어 봐요.'],
+  ['noeul', '노을', '3·1 운동에 담긴 선언과 만세를 장소별로 정리해요.'],
+  ['dochi', '도치', '임시 정부가 처음 세워진 때와 여러 조직이 통합된 때를 구별해요.'],
+  ['bandal', '반달', '국외에서 독립을 위해 활동한 사람들과 남은 기록을 이어 봐요.'],
+  ['goreuni', '고르니', '우리말을 지킨 사람들의 기록을 전시에 보태요.'],
+];
 const line = (who, text) => ({ who, text });
 const hiro = text => line('hiro', text);
 const lines = entries => entries.map(([who, text]) => line(who, text));
@@ -40,12 +52,19 @@ export const PEOPLE = {
   narr: { name: '', img: null, pitch: 1 },
 };
 export const SUSPECTS = config.suspects.map(([id, name, job, claim, animal]) => {
-  PEOPLE[id] ??= { name, img: emblem(animal), pitch: 1 };
+  PEOPLE[id] ??= { name, img: TURNS[id]?.[0] ?? emblem(animal), pitch: 1 };
   return { id, name, job, claim, look: animal };
 });
+if (EP === 5) PEOPLE.kkaakCloak = { ...PEOPLE.kkaak, img: originalPath(5, 'kkaak-cloak') };
+if (EP === 6) {
+  const symbols = ['🐦', '🦌', '🦔', '🐻', '🦉'];
+  guides.forEach(([id, name], i) => {
+    PEOPLE[id] = { name, img: TURNS[id]?.[0] ?? emblem(symbols[i]), pitch: 1 };
+  });
+}
 export { MARKS } from '../../ep2/js/data.js';
 
-const card = (label, index, prefix = 'c') => ({ id: prefix + index, label });
+const card = (label, index, prefix = 'c', graphic) => ({ id: prefix + index, label, img: artwork.cards[graphic] });
 function shuffled(items) {
   const shuffled = [...items];
   for (let i = shuffled.length - 1; i > 0; i--) {
@@ -57,59 +76,83 @@ function shuffled(items) {
   }
   return shuffled;
 }
-function lock(spec) {
+function lock(spec, pictures = []) {
+  pictures ??= [];
   const [type, q, values, extra] = spec;
   if (type === 'match') {
-    const left = values.map(([label], i) => card(label, i, 'l'));
+    const left = values.map(([label], i) => card(label, i, 'l', pictures[i]));
     const right = values.map(([, label], i) => card(label, i, 'r'));
     return { type, title: '짝 맞추기', q, left, right: shuffled(right),
       answer: Object.fromEntries(left.map(({ id }, i) => [id, right[i].id])) };
   }
   if (type === 'cards') {
-    const choices = values.map((label, i) => card(label, i));
+    const choices = values.map((label, i) => card(label, i, 'c', pictures[i]));
     return { type, title: '카드 고르기', q, pick: values.length, answer: choices.map(({ id }) => id),
-      items: shuffled(choices.concat(extra.map((label, i) => card(label, i, 'x')))) };
+      items: shuffled(choices.concat(extra.map((label, i) => card(label, i, 'x', pictures[values.length + i])))) };
   }
   if (type === 'order') {
-    const items = values.map((label, i) => card(label, i));
+    const items = values.map((label, i) => card(label, i, 'c', pictures[i]));
     return { type, title: '순서 맞추기', q, items: shuffled(items), answer: items.map(({ id }) => id) };
   }
   if (type === 'keypad') {
     return { type, title: '숫자 키패드', q, slots: [{ len: String(values).length }], answer: [values] };
   }
-  return { type, title: '두 단계 자물쇠', steps: [lock(q), lock(values)] };
+  return { type, title: '두 단계 자물쇠', steps: [lock(q, pictures), lock(values)] };
 }
 
-export const EVIDENCE = Object.fromEntries(config.rooms.flatMap(room =>
-  room.clues.map(([id, name, text, symbol]) => [id, { name, text, icon: emblem(symbol) }])));
+const extraClues = {
+  4: [
+    [['patrol', '범수의 순찰 메모', '밤 10시에는 종이 울렸지만, 11시에는 종이 울리지 않았어요.', '📋']],
+    [], [],
+    [['weather', '오늘 밤의 날씨', '창밖엔 밤새 비가 내렸어요. 햇빛은 비치지 않았어요.', '🌧️']],
+    [],
+  ],
+  6: [
+    [['appeal', '헤이그 특사 자료', '대한제국이 외교권을 빼앗긴 뒤에도 국권을 되찾으려는 노력이 이어졌어요.', '📰']],
+    [['news', '만세 운동을 전하는 신문 삽화', '만세 운동이 여러 지역으로 퍼졌다는 사실을 전시해요.', '📰']],
+    [['charter', '대한민국 임시 헌장 자료', '새 나라의 원칙을 담은 기록을 전시해요.', '📃']],
+    [['forces', '독립군과 한국광복군 자료', '국외에서 독립을 위해 활동한 단체들을 살펴봐요.', '🗺️']],
+    [['poetry', '윤동주의 시 원고 삽화', '우리말로 남긴 문학 작품도 읽어 봐요.', '📖']],
+  ],
+};
+const cluesOf = (room, i) => room.clues.concat(extraClues[EP]?.[i] ?? []);
+function evidenceIcon(id, symbol) {
+  const slot = Array.isArray(layout.proof) ? layout.proof.indexOf(id) : layout.proof[id];
+  return artwork.evidence[slot] ?? emblem(symbol);
+}
+export const EVIDENCE = Object.fromEntries(config.rooms.flatMap((room, i) =>
+  cluesOf(room, i).map(([id, name, text, symbol]) => [id, { name, text, icon: evidenceIcon(id, symbol) }])));
 export const EV_ORDER = Object.keys(EVIDENCE);
-export const BADGE = emblem(config.emoji);
-export const PROLOGUE = [{ bg: art, lines: lines(config.prologue) }];
-export const LOBBY_ART = art + '-6';
-export const FINAL_ART = art + '-5';
+export const BADGE = (EP === 6 ? artwork.evidence[10] : artwork.cards[EP === 4 ? 24 : 20]) ?? emblem(config.emoji);
+export const PROLOGUE = [{ bg: art('cover'), lines: lines(config.prologue.slice(0, 2)) }, { bg: art('a1'), lines: lines(config.prologue.slice(2)) }];
+export const LOBBY_ART = art('a1');
+export const MAP_ART = art('a0');
+export const FINAL_ART = art(layout.rooms[4]);
+export const ENDING_ART = art(EP === 6 ? 'dawn' : layout.ending);
+export const UNLIT_ART = art('unlit');
 
 const roomIds = ['hall1', 'hall2', 'hall3', 'hall4', 'hall5'];
 const displayPositions = [[22, 46], [65, 28], [83, 52]];
-const cluePositions = [[19, 79], [79, 79]];
+const cluePositions = [[19, 79], [79, 79], [90, 63]];
 export const ROOMS = Object.fromEntries(config.rooms.map((room, i) => [
   roomIds[i], {
     no: i + 1, stage: i, name: room.name, sub: room.sub,
-    bg: art + '-' + (i + 1),
-    npc: room.npc ? { who: room.npc, x: 58, y: 98, h: 43 } : null,
-    intro: room.npc ? [line(room.npc, SUSPECTS.find(({ id }) => id === room.npc).claim), hiro(room.sub + ' 자료를 살펴봐요.')] : [hiro(room.sub + '에 관한 기록을 살펴봐요.')],
-    talk: room.npc ? [line(room.npc, SUSPECTS.find(({ id }) => id === room.npc).claim)] : [],
+    bg: art(layout.rooms[i]),
+    npc: EP === 6 || room.npc ? { who: EP === 6 ? guides[i][0] : room.npc, x: 56, y: 97, h: 42 } : null,
+    intro: EP === 6 ? [line(guides[i][0], guides[i][2])] : room.npc ? [line(room.npc, SUSPECTS.find(({ id }) => id === room.npc).claim), hiro(room.sub + ' 자료를 살펴봐요.')] : [hiro(room.sub + '에 관한 기록을 살펴봐요.')],
+    talk: EP === 6 ? [line(guides[i][0], guides[i][2])] : room.npc ? [line(room.npc, SUSPECTS.find(({ id }) => id === room.npc).claim)] : [],
     hotspots: [
       { id: 'puzzle', x: 43, y: 68, label: config.archival ? '기록 정리하기' : '자물쇠 문제', action: 'lock' },
       ...room.displays.map(([label, text], n) => {
         const [x, y] = displayPositions[n];
         return { id: 'display-' + n, x, y, label, say: [hiro(text)] };
       }),
-      ...room.clues.map(([id, label], n) => {
+      ...cluesOf(room, i).map(([id, label], n) => {
         const [x, y] = cluePositions[n];
         return { id, label, x, y, before: config.archival ? '정리를 마치면 원고를 수첩에 보관해요.' : '자물쇠를 열면 이 증거를 자세히 볼 수 있어요.', after: { ev: id } };
       }),
     ],
-    lock: lock(room.lock), hints: room.hints, reward: room.clues.map(([id]) => id), solved: [hiro(room.solved)],
+    lock: lock(room.lock, layout.puzzle[i]), hints: room.hints, reward: cluesOf(room, i).map(([id]) => id), solved: [hiro(room.solved)],
   },
 ]));
 export const OBJECTIVES = [
@@ -126,9 +169,13 @@ export const NPC_TALK = {
 
 export const FINAL = { culprit: config.culprit, accept: config.accept, weak: config.weak, wrong: config.wrong };
 export const ASSEMBLY = config.archival ? lock(config.assembly) : null;
+const endingLines = lines(config.ending);
 export const ENDING = EP === 4
-  ? [{ bg: art + '-1', lines: lines(config.ending.slice(0, 4)) }, { bg: LOBBY_ART, lines: lines(config.ending.slice(4)) }]
-  : [{ bg: FINAL_ART, lines: lines(config.ending) }];
+  ? [{ bg: ENDING_ART, lines: endingLines.slice(0, 4) }, { bg: LOBBY_ART, lines: endingLines.slice(4) }]
+  : EP === 5
+    ? [{ bg: FINAL_ART, lines: endingLines.slice(0, 3).map(item => item.who === 'kkaak' ? { ...item, who: 'kkaakCloak' } : item) },
+       { bg: ENDING_ART, lines: endingLines.slice(3) }]
+    : [{ bg: art('b3'), lines: endingLines.slice(0, 2) }, { bg: ENDING_ART, lines: endingLines.slice(2) }];
 const [question, year, hints] = config.epilogue;
 export const EPILOGUE_LOCK = { ...lock(['keypad', question, year]), hints };
 export const EPILOGUE_END = [hiro(config.result)];

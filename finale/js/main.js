@@ -1,5 +1,5 @@
 import { sfx, unlockAudio, isMuted, setMuted } from '../../ep2/js/audio.js';
-import { A, KEY, PEOPLE, SUSPECTS, MARKS, EVIDENCE, EV_ORDER, PROLOGUE, OBJECTIVES, ROOMS, NPC_TALK, FINAL, ENDING, EPILOGUE_LOCK, EPILOGUE_END, RESULT_NOTE, config, EP, LOBBY_ART, FINAL_ART, FINAL_LABEL, ASSEMBLY, BADGE } from './data.js';
+import { KEY, PEOPLE, SUSPECTS, MARKS, EVIDENCE, EV_ORDER, PROLOGUE, OBJECTIVES, ROOMS, NPC_TALK, FINAL, ENDING, EPILOGUE_LOCK, EPILOGUE_END, RESULT_NOTE, config, EP, LOBBY_ART, MAP_ART, UNLIT_ART, FINAL_ART, ENDING_ART, FINAL_LABEL, ASSEMBLY, BADGE, TURNS } from './data.js';
 
 const $ = id => document.getElementById(id);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -413,18 +413,47 @@ async function enterRoom(id) {
   await go('scr-room', () => {
     roomArt(room);
     $('room-loc').innerHTML = `<span class="pin">📍</span>${room.no} ${room.name} · ${room.sub}`;
-    const npc = $('room-npc'), cv = $('room-npc3d');
-    npc.classList.add('hidden'); cv.classList.add('hidden');
+    const npc = $('room-npc'), cv = $('room-npc3d'), turns = $('room-views');
+    npc.classList.add('hidden'); cv.classList.add('hidden'); turns.classList.add('hidden');
     if (room.npc) {
-      // 3D 모델로 세우고, 불러오지 못하면 그림으로 보여 줘요
-      cv.style.left = room.npc.x + '%'; cv.style.top = room.npc.y + '%'; cv.style.height = (room.npc.h * 1.25) + '%';
-      cv.classList.remove('hidden');
-      cv.setAttribute('aria-label', PEOPLE[room.npc.who].name + '에게 말 걸기');
-      import('../../ep3/js/roomnpc.js').then(m => m.showRoomNpc(cv, (room.npc.who === 'kkaak' ? '../ep1/assets/models/kkaak.glb' : `${A}models/${room.npc.who}.glb`), { yaw: room.npc.yaw ?? .31 }))
-        .catch(() => { if (current !== 'scr-room' || roomId !== id) return;
-          cv.classList.add('hidden'); npc.alt = PEOPLE[room.npc.who].name; npc.src = PEOPLE[room.npc.who].img;
-          npc.style.maxHeight = '160px'; npc.style.borderRadius = '50%';
-          npc.style.left = room.npc.x + '%'; npc.style.top = room.npc.y + '%'; npc.style.height = room.npc.h + '%'; npc.classList.remove('hidden'); });
+      const { who, x, y, h } = room.npc;
+      const views = TURNS[who];
+      const showPortrait = (src, fitted) => {
+        npc.src = src;
+        npc.alt = PEOPLE[who].name;
+        npc.tabIndex = 0;
+        npc.setAttribute('role', 'button');
+        npc.setAttribute('aria-label', PEOPLE[who].name + '에게 말 걸기');
+        npc.style.left = x + '%'; npc.style.top = y + '%'; npc.style.height = h + '%';
+        npc.classList.toggle('original-npc', fitted);
+        npc.classList.remove('hidden');
+      };
+      if (views) {
+        let direction = 0;
+        showPortrait(views[direction], true);
+        turns.style.left = x + '%';
+        turns.style.top = Math.max(10, y - h - 6) + '%';
+        turns.classList.remove('hidden');
+        turns.querySelectorAll('button').forEach(button => {
+          button.onclick = () => {
+            direction = (direction + Number(button.dataset.turn) + views.length) % views.length;
+            showPortrait(views[direction], true);
+          };
+        });
+      } else if (who === 'kkaak') {
+        cv.style.left = x + '%'; cv.style.top = y + '%'; cv.style.height = (h * 1.25) + '%';
+        cv.classList.remove('hidden');
+        cv.setAttribute('aria-label', PEOPLE[who].name + '에게 말 걸기');
+        import('../../ep3/js/roomnpc.js').then(module =>
+          module.showRoomNpc(cv, '../ep1/assets/models/kkaak.glb', { yaw: .31 }))
+          .catch(() => {
+            if (current !== 'scr-room' || roomId !== id) return;
+            cv.classList.add('hidden');
+            showPortrait(PEOPLE[who].img, false);
+          });
+      } else {
+        showPortrait(PEOPLE[who].img, false);
+      }
     }
     renderHotspots();
     renderLockBtn();
@@ -437,8 +466,7 @@ async function enterRoom(id) {
 }
 function roomArt(room) {
   const art = $('room-bg');
-  art.dataset.art = room.bg;
-  art.classList.toggle('unlit', EP === 5 && room.no === 5 && S.stage <= room.stage);
+  art.dataset.art = EP === 5 && room.no === 5 && S.stage <= room.stage ? UNLIT_ART : room.bg;
 }
 function renderLockBtn() {
   const room = ROOMS[roomId], solved = S.stage > room.stage;
@@ -574,7 +602,7 @@ function showResult() {
 }
 
 const mapPositions = {
-  hall1: [20, 31], hall2: [33, 72], hall3: [49, 31], hall4: [66, 72], hall5: [82, 31],
+  hall1: [32, 25], hall2: [32, 77], hall3: [60, EP === 6 ? 77 : 25], hall4: [60, EP === 6 ? 25 : 77], hall5: [85, 51],
 };
 function renderMap(container, inPanel) {
   const rooms = Object.entries(ROOMS).map(([id, room]) => {
@@ -584,7 +612,7 @@ function renderMap(container, inPanel) {
     return `<button class="map-room" style="left:${x}%;top:${y}%" data-room="${id}" ${locked ? 'disabled' : ''} aria-label="${room.no}번 ${room.name} ${locked ? '잠김' : '들어가기'}">${room.no} ${status}<span>${room.name}</span></button>`;
   }).join('');
   const npcButtons = Object.keys(NPC_TALK).map(id => `<button class="btn ghost" data-npc="${id}">${PEOPLE[id].name}에게 말 걸기</button>`).join('');
-  container.innerHTML = `<h3>${config.place} 지도</h3><div class="map-picture"><div class="episode-art" data-art="${LOBBY_ART}" aria-hidden="true"></div>${rooms}</div>
+  container.innerHTML = `<h3>${config.place} 지도</h3><div class="map-picture"><div class="episode-art" data-art="${MAP_ART}" aria-hidden="true"></div>${rooms}</div>
     <p class="note">${OBJECTIVES[Math.min(S.stage, 6)]}</p><div class="map-npcs"><button class="btn ghost" data-lobby>로비 둘러보기</button>${npcButtons}${S.stage === 5 ? `<button class="btn gold" data-final>${FINAL_LABEL}</button>` : ''}</div>`;
   const run = action => { if (inPanel && panelClose) panelClose(); action(); };
   container.querySelectorAll('[data-room]').forEach(button => {
@@ -611,7 +639,7 @@ async function pickAvatar(av) {
 }
 async function continueGame() {
   if (!S.prologue) { await go('scr-select'); return; }
-  if (S.done) { await go('scr-scene', () => { $('scene-bg').dataset.art = FINAL_ART; }); showResult(); return; }
+  if (S.done) { await go('scr-scene', () => { $('scene-bg').dataset.art = ENDING_ART; }); showResult(); return; }
   if (S.stage >= 5) { await goFinal(); return; }
   await toWorld(S.pos ? null : 'lobby');
 }
@@ -632,6 +660,7 @@ function bind() {
   $('room-exit').onclick = () => { if (!busy) { sfx.tap(); toWorld(null); } };
   $('room-npc3d').onclick = () => { const r = ROOMS[roomId]; if (r && r.talk) { sfx.tap(); say(r.talk); } };
   $('room-npc3d').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('room-npc3d').click(); } };
+  $('room-npc').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('room-npc').click(); } };
   $('room-npc').onclick = () => { const r = ROOMS[roomId]; if (r && r.talk) { sfx.tap(); say(r.talk); } };
   $('btn-mute').onclick = () => { setMuted(!isMuted()); $('btn-mute').textContent = isMuted() ? '🔇' : '🔊'; };
   $('btn-mute').textContent = isMuted() ? '🔇' : '🔊';
@@ -652,6 +681,12 @@ bind();
 const saved = load();
 if (saved && saved.avatar) {
   S = saved;
+  for (const room of Object.values(ROOMS)) {
+    if (room.stage < S.stage) {
+      room.reward.forEach(id => { if (!S.evidence.includes(id)) S.evidence.push(id); });
+    }
+  }
+  save();
   $('btn-continue').textContent = saved.done ? '완주 결과 보기' : '이어하기';
   $('btn-continue').classList.remove('hidden');
 }

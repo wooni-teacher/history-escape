@@ -38,14 +38,26 @@ function roundRect(g, x, y, w, h, r) {
 function canvasTex(cv) { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
 
 function makeFloorTexture() {
-  // 맵 시안처럼 따뜻한 나무 마루
+  // 과학관은 돌판, 장터는 흙길, 기록관은 나무 마루를 사용해요.
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256;
   const g = cv.getContext('2d');
+  if (EP === 5) {
+    g.fillStyle = '#69513c';
+    g.fillRect(0, 0, 512, 256);
+    for (let i = 0; i < 1100; i++) {
+      g.fillStyle = i % 3 ? '#43352445' : '#d7ae6c43';
+      g.fillRect((i * 193) % 512, (i * 151) % 256, 1 + i % 5, 1 + i % 3);
+    }
+    const dust = canvasTex(cv);
+    dust.wrapS = dust.wrapT = THREE.RepeatWrapping;
+    dust.repeat.set(8, 2);
+    return dust;
+  }
   for (let r = 0; r < 8; r++) {
-    const off = (r * 97) % 256;
+    const off = EP === 4 ? (r % 2) * 64 : (r * 97) % 256;
     for (let c = -1; c < 3; c++) {
       const v = 150 + ((r * 5 + c * 3) % 4) * 9;
-      g.fillStyle = `rgb(${v},${Math.round(v * 0.66)},${Math.round(v * 0.42)})`; g.fillRect(c * 256 + off, r * 32, 254, 30);
+      g.fillStyle = EP === 4 ? `rgb(${v - 31},${v - 28},${v - 23})` : `rgb(${v},${Math.round(v * 0.66)},${Math.round(v * 0.42)})`; g.fillRect(c * 256 + off, r * 32, 254, 30);
       g.fillStyle = 'rgba(255,230,190,.08)'; g.fillRect(c * 256 + off, r * 32, 254, 3);
     }
   }
@@ -277,6 +289,13 @@ export function createWorld(canvas, { avatar = 'girl', onNear = () => {}, onStep
   scene.background = new THREE.Color((EP === 5 ? 0x19192f : EP === 6 ? 0x172822 : 0x121a33));
   scene.fog = new THREE.Fog(0x121a33, 15, 32);
   const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 80);
+  if (EP === 5) {
+    const sky = new THREE.BufferGeometry();
+    const dots = [];
+    for (let i = 0; i < 120; i++) dots.push((i * 181 % 990) / 10 - 49.5, 6 + (i * 97 % 210) / 10, -22 - i % 11);
+    sky.setAttribute('position', new THREE.Float32BufferAttribute(dots, 3));
+    scene.add(new THREE.Points(sky, new THREE.PointsMaterial({ color: 0xdbe4f9, size: .09, fog: false })));
+  }
 
   scene.add(new THREE.HemisphereLight(0xffe9c8, 0x4a3a2a, 1.0));
   const dir = new THREE.DirectionalLight(0xffdcaa, 0.9); dir.position.set(-5, 8, 9); scene.add(dir);
@@ -368,7 +387,7 @@ export function createWorld(canvas, { avatar = 'girl', onNear = () => {}, onStep
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.55), new THREE.MeshBasicMaterial({ color: 0xffc874 })); glass.position.set(0, 1.78, 0.13);
     g.add(frame, leaf, knob, glass);
     // 시대마다 다른 문 장식
-    if (s.deco === 'roof') {
+    if (s.deco === 'roof' || EP === 5) {
       // 기와지붕 모양 문틀 장식 (나라 색 띠)
       const roof = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.22, 0.6), lam(0x3c4048)); roof.position.set(0, 2.68, 0.25); g.add(roof);
       const roof2 = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.16, 0.45), lam(0x4a4f58)); roof2.position.set(0, 2.84, 0.2); g.add(roof2);

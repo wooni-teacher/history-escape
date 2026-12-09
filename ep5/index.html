@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="../ep2/game.css">
 <link rel="stylesheet" href="../ep3/game.css">
 <link rel="stylesheet" href="../finale/game.css">
-<link rel="preload" as="image" href="assets/art/cover.jpg">
+<link rel="preload" as="image" href="../finale/original/05-cover.webp">
 
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
@@ -45,6 +45,10 @@
       <img id="room-npc" class="room-npc hidden" alt="">
       <canvas id="room-npc3d" role="button" tabindex="0" class="room-npc3d hidden"></canvas>
       <div id="room-hotspots"></div>
+      <div id="room-views" class="npc-views hidden" aria-label="캐릭터 방향 보기">
+        <button type="button" data-turn="-1" aria-label="이전 방향 보기">‹</button>
+        <button type="button" data-turn="1" aria-label="다음 방향 보기">›</button>
+      </div>
     </div>
     <div class="hud-top">
       <div class="pill" id="room-loc"></div>
@@ -65,7 +69,7 @@
 
   <!-- 표지 -->
   <section id="scr-title" class="screen active">
-    <img class="cover" id="cover-img" src="assets/art/cover.jpg" alt="역사 탐정 사무소 ⑤ 장터의 가짜 엽전">
+    <img class="cover" id="cover-img" src="../finale/original/05-cover.webp" alt="역사 탐정 사무소 ⑤ 장터의 가짜 엽전">
     <div class="start-wrap">
       <button class="start-btn" id="btn-new">START</button>
       <button class="cont-btn hidden" id="btn-continue">이어하기</button>
@@ -144,6 +148,6 @@
   <div id="toast" class="toast hidden"></div>
   <div id="fade" class="fade"></div>
 </div>
-<script type="module" src="../finale/js/main.js"></script>
+<script type="module" src="../finale/js/main.js?art=2"></script>
 </body>
 </html>
