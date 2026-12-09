@@ -1,5 +1,5 @@
 import { sfx, unlockAudio, isMuted, setMuted } from '../../ep2/js/audio.js';
-import { KEY, PEOPLE, SUSPECTS, MARKS, EVIDENCE, EV_ORDER, PROLOGUE, OBJECTIVES, ROOMS, NPC_TALK, FINAL, ENDING, EPILOGUE_LOCK, EPILOGUE_END, RESULT_NOTE, config, EP, LOBBY_ART, MAP_ART, UNLIT_ART, FINAL_ART, ENDING_ART, FINAL_LABEL, ASSEMBLY, BADGE, TURNS } from './data.js';
+import { KEY, PEOPLE, SUSPECTS, MARKS, EVIDENCE, EV_ORDER, PROLOGUE, OBJECTIVES, ROOMS, NPC_TALK, FINAL, ENDING, EPILOGUE_LOCK, EPILOGUE_END, RESULT_NOTE, config, EP, LOBBY_ART, MAP_ART, UNLIT_ART, FINAL_ART, ENDING_ART, FINAL_LABEL, ASSEMBLY, BADGE, TURNS } from './data.js?art=3';
 
 const $ = id => document.getElementById(id);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -31,7 +31,7 @@ async function go(id, setup) {
   await wait(420);
 }
 
-function hideNpc3d() { import('../../ep3/js/roomnpc.js').then(m => m.hideRoomNpc()).catch(() => {}); }
+function hideNpc3d() { import('../../ep3/js/roomnpc.js?v=2').then(m => m.hideRoomNpc()).catch(() => {}); }
 
 /* ---------------- 대화 ---------------- */
 let dlgResolve = null, typing = null;
@@ -309,7 +309,7 @@ setInterval(() => {
 let world = null, worldPromise = null, near = null;
 function ensureWorld() {
   if (worldPromise) return worldPromise;
-  worldPromise = import('./world.js').then(({ createWorld }) => {
+  worldPromise = import('./world.js?art=3').then(({ createWorld }) => {
     world = createWorld($('world'), { avatar: S.avatar || 'girl', onNear: n => { near = n; renderAct(); renderArrive(); }, onStep: () => sfx.step() });
     world.setStage(S.stage);
     if (S.pos) world.setPos(S.pos.x, S.pos.z);
@@ -414,6 +414,7 @@ async function enterRoom(id) {
     roomArt(room);
     $('room-loc').innerHTML = `<span class="pin">📍</span>${room.no} ${room.name} · ${room.sub}`;
     const npc = $('room-npc'), cv = $('room-npc3d'), turns = $('room-views');
+    cv.style.visibility = '';
     npc.classList.add('hidden'); cv.classList.add('hidden'); turns.classList.add('hidden');
     if (room.npc) {
       const { who, x, y, h } = room.npc;
@@ -444,7 +445,7 @@ async function enterRoom(id) {
         cv.style.left = x + '%'; cv.style.top = y + '%'; cv.style.height = (h * 1.25) + '%';
         cv.classList.remove('hidden');
         cv.setAttribute('aria-label', PEOPLE[who].name + '에게 말 걸기');
-        import('../../ep3/js/roomnpc.js').then(module =>
+        import('../../ep3/js/roomnpc.js?v=2').then(module =>
           module.showRoomNpc(cv, '../ep1/assets/models/kkaak.glb', { yaw: .31 }))
           .catch(() => {
             if (current !== 'scr-room' || roomId !== id) return;

@@ -21,42 +21,14 @@ function image(url) {
   });
 }
 
-function clearPaper(ctx, w, h) {
-  const frame = ctx.getImageData(0, 0, w, h);
-  const data = frame.data;
-  const seen = new Uint8Array(w * h);
-  const queue = new Int32Array(w * h);
-  let head = 0, tail = 0;
-  function visit(x, y) {
-    const pixel = y * w + x;
-    if (seen[pixel]) return;
-    seen[pixel] = 1;
-    const i = pixel * 4;
-    const r = data[i], g = data[i + 1], b = data[i + 2];
-    if (r < 197 || g < 177 || r - g < 4 || r - g > 36 || g - b < 5 || g - b > 43) return;
-    data[i + 3] = 0;
-    queue[tail++] = pixel;
-  }
-  for (let x = 0; x < w; x++) { visit(x, 0); visit(x, h - 1); }
-  for (let y = 1; y < h - 1; y++) { visit(0, y); visit(w - 1, y); }
-  while (head < tail) {
-    const pixel = queue[head++], x = pixel % w, y = Math.floor(pixel / w);
-    if (x > 0) visit(x - 1, y);
-    if (x < w - 1) visit(x + 1, y);
-    if (y > 0) visit(x, y - 1);
-    if (y < h - 1) visit(x, y + 1);
-  }
-  ctx.putImageData(frame, 0, 0);
-}
-
 function crop(img, x0, y0, x1, y1, silhouette = false) {
   const w = x1 - x0 - 4, h = y1 - y0 - 4;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
-  const ctx = canvas.getContext('2d', { willReadFrequently: silhouette });
+  const ctx = canvas.getContext('2d');
   ctx.drawImage(img, x0 + 2, y0 + 2, w, h, 0, 0, w, h);
-  if (silhouette) clearPaper(ctx, w, h);
+
   return silhouette ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.90);
 }
 
@@ -71,7 +43,7 @@ function sliceGrid(img, cols, rows) {
 
 export async function episodeArtwork(episode) {
   const [characterImage, evidence, puzzle] = await Promise.all([
-    image(originalPath(episode, 'character-turnarounds')),
+    image(base + '0' + episode + '-character-cutouts.png').then(img => img ?? image(originalPath(episode, 'character-turnarounds'))),
     image(originalPath(episode, episode === 6 ? 'records' : 'evidence')),
     image(originalPath(episode, 'puzzle-cards')),
   ]);

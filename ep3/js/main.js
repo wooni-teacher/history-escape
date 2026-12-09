@@ -30,7 +30,7 @@ async function go(id, setup) {
   await wait(420);
 }
 
-function hideNpc3d() { import('./roomnpc.js').then(m => m.hideRoomNpc()).catch(() => {}); }
+function hideNpc3d() { import('./roomnpc.js?v=2').then(m => m.hideRoomNpc()).catch(() => {}); }
 
 /* ---------------- 대화 ---------------- */
 let dlgResolve = null, typing = null;
@@ -415,14 +415,28 @@ async function enterRoom(id) {
     const npc = $('room-npc'), cv = $('room-npc3d');
     npc.classList.add('hidden'); cv.classList.add('hidden');
     if (room.npc) {
-      // 3D 모델로 세우고, 불러오지 못하면 그림으로 보여 줘요
-      cv.style.left = room.npc.x + '%'; cv.style.top = room.npc.y + '%'; cv.style.height = (room.npc.h * 1.25) + '%';
+      const { who, x, y, h, yaw } = room.npc;
+      // Keep the source illustration visible until the model has loaded.
+      npc.alt = PEOPLE[who].name;
+      npc.src = `${A}sprites/${who}-front.webp`;
+      npc.style.left = x + '%'; npc.style.top = y + '%'; npc.style.height = h + '%';
+      npc.classList.remove('hidden');
+      cv.style.left = x + '%'; cv.style.top = y + '%'; cv.style.height = (h * 1.25) + '%';
+      cv.style.visibility = 'hidden';
       cv.classList.remove('hidden');
-      cv.setAttribute('aria-label', PEOPLE[room.npc.who].name + '에게 말 걸기');
-      import('./roomnpc.js').then(m => m.showRoomNpc(cv, `${A}models/${room.npc.who}.glb`, { yaw: room.npc.yaw ?? .31 }))
-        .catch(() => { if (current !== 'scr-room' || roomId !== id) return;
-          cv.classList.add('hidden'); npc.alt = PEOPLE[room.npc.who].name; npc.src = `${A}sprites/${room.npc.who}-front.webp`;
-          npc.style.left = room.npc.x + '%'; npc.style.top = room.npc.y + '%'; npc.style.height = room.npc.h + '%'; npc.classList.remove('hidden'); });
+      cv.setAttribute('aria-label', PEOPLE[who].name + '에게 말 걸기');
+      import('./roomnpc.js?v=2').then(module => {
+        if (current !== 'scr-room' || roomId !== id) return;
+        return module.showRoomNpc(cv, `${A}models/${who}.glb`, { yaw: yaw ?? .31 });
+      }).then(ready => {
+        if (!ready || current !== 'scr-room' || roomId !== id) return;
+        npc.classList.add('hidden');
+        cv.style.visibility = '';
+      }).catch(() => {
+        if (current !== 'scr-room' || roomId !== id) return;
+        cv.classList.add('hidden');
+        cv.style.visibility = '';
+      });
     }
     renderHotspots();
     renderLockBtn();

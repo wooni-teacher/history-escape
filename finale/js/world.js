@@ -1,7 +1,7 @@
 // 전시실 이름과 안내판은 현재 편의 자료를 사용해요.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { ROOMS, SHARED, EP, config } from './data.js';
+import { ROOMS, SHARED, EP, config } from './data.js?art=3';
 
 const C = {
   stone: 0xe3cfa8, stoneDark: 0xc7ae84, teal: 0x2f6f6a, tealDark: 0x245653, wood: 0x8a5a36, woodDark: 0x5e3a22,

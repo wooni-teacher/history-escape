@@ -58,3 +58,5 @@ body[data-episode="6"] .book .page.left { width: 100%; flex: 1; }
 
 #nb-sus .sus img { object-fit: contain; }
 @media (prefers-reduced-motion: reduce) { #room-npc.original-npc { animation: none; } }
+
+#room-npc.original-npc { max-width: 42%; object-fit: contain; object-position: center bottom; }

@@ -40,13 +40,29 @@ export async function showRoomNpc(canvas, url, { yaw = 0 } = {}) {
   }
   if (token !== r.token) return;
   const model = cloneSkinned(gltf.scene);
-  const box = new THREE.Box3().setFromObject(model);
-  const k = 1.7 / box.getSize(new THREE.Vector3()).y;
-  model.scale.setScalar(k);
+  model.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  model.traverse(mesh => {
+    if (!mesh.isMesh) return;
+    // Use full rest geometry before animation updates the cloned skeleton.
+    mesh.geometry.computeBoundingBox();
+    box.union(mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld));
+    if (mesh.isSkinnedMesh) mesh.frustumCulled = false;
+  });
+  const size = box.getSize(new THREE.Vector3());
+  if (box.isEmpty() || !Number.isFinite(size.y) || size.y <= 0) {
+    throw new Error('Character bounds unavailable');
+  }
+  const k = 1.7 / size.y;
   const c = box.getCenter(new THREE.Vector3());
-  model.position.set(-c.x * k, -box.min.y * k, -c.z * k);
+  const pivot = new THREE.Group();
+  pivot.scale.setScalar(k);
+  pivot.position.set(-c.x * k, -box.min.y * k, -c.z * k);
+  pivot.add(model);
   const holder = new THREE.Group();
-  holder.add(model);
+  holder.add(pivot);
+  r.fit = { height: size.y * k, radius: Math.hypot(size.x, size.z) * k / 2 };
+  fitCamera(r);
   holder.rotation.y = yaw;
   r.scene.add(holder);
   r.holder = holder;
@@ -58,18 +74,30 @@ export async function showRoomNpc(canvas, url, { yaw = 0 } = {}) {
   if (!quiet && idleClip && walkClip) {
     const walk = r.mixer.clipAction(walkClip).play();
     const idle = r.mixer.clipAction(idleClip);
-    const speed = .47 * k;
+    const speed = .47;
     holder.position.set(-Math.sin(yaw) * speed, 0, -Math.cos(yaw) * speed);
     r.approach = { walk, idle, speed, yaw, time: 0 };
   } else if (idleClip) {
     r.mixer.clipAction(idleClip).play();
   }
   if (!r.running) { r.running = true; r.last = 0; r.raf = requestAnimationFrame(tick); }
+  return true;
 }
 export function hideRoomNpc() {
   if (!R) return;
   R.token++; R.approach = null; R.running = false; cancelAnimationFrame(R.raf);
   if (R.holder) { R.scene.remove(R.holder); R.holder = null; R.mixer = null; }
+}
+function fitCamera(r) {
+  const { clientWidth: width, clientHeight: height } = r.canvas;
+  if (!width || !height || !r.fit) return;
+  const { camera, fit } = r;
+  camera.aspect = width / height;
+  const slope = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+  const distance = Math.max(fit.height * .61, fit.radius * 1.18 / camera.aspect) / slope;
+  camera.position.set(0, fit.height * .51 + .14, distance + fit.radius);
+  camera.lookAt(0, fit.height * .51, 0);
+  camera.updateProjectionMatrix();
 }
 function tick(t) {
   const r = R; if (!r || !r.running) return;
@@ -77,7 +105,7 @@ function tick(t) {
   const dt = Math.min(0.05, (t - (r.last || t)) / 1000); r.last = t;
   const pr = r.renderer.getPixelRatio(), w = r.canvas.clientWidth, h = r.canvas.clientHeight;
   if (w && h && (r.canvas.width !== Math.round(w * pr) || r.canvas.height !== Math.round(h * pr))) {
-    r.renderer.setSize(w, h, false); r.camera.aspect = w / h; r.camera.updateProjectionMatrix();
+    r.renderer.setSize(w, h, false); fitCamera(r);
   }
   if (r.approach) {
     const a = r.approach;

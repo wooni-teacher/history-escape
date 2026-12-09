@@ -1,6 +1,6 @@
 import { episodes } from './episodes.js';
 import { layouts } from './concept-layout.js';
-import { episodeArtwork, originalPath } from './original-art.js';
+import { episodeArtwork, originalPath } from './original-art.js?v=2';
 
 export const EP = Number(document.body.dataset.episode);
 export const config = episodes[EP];
