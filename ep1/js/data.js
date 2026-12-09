@@ -50,7 +50,7 @@ export const EVIDENCE = {
 export const EV_ORDER = ['soil', 'cctv', 'ridge', 'photos', 'feather', 'hole', 'recorder', 'log', 'mat'];
 
 export const PROLOGUE = [
-  { bg: A + 'art/cover.jpg', lines: [
+  { bg: A + 'art/cover.jpg?v=3', lines: [
     { who: 'narr', text: '체험 학습 전날 밤, 역사 탐정 사무소에 다급한 전화가 걸려 왔어요.' },
     { who: 'gwanjang', text: '큰일 났어요…! 내일 아이들이 보러 올 비파형 동검이… 진열장에서 사라졌어요!' },
     { who: 'goreuni', text: '콜록… 나는 다른 사건 때문에 멀리 와 있네. 견습 탐정, 자네가 가 주게. 히로가 함께 갈 걸세.' },
