@@ -60,3 +60,7 @@ body[data-episode="6"] .book .page.left { width: 100%; flex: 1; }
 @media (prefers-reduced-motion: reduce) { #room-npc.original-npc { animation: none; } }
 
 #room-npc.original-npc { max-width: 42%; object-fit: contain; object-position: center bottom; }
+
+/* A conversation captures the room until its last line is dismissed. */
+#dialog { inset: 0; }
+#cp-next { margin-top: 12px; }

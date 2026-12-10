@@ -20,14 +20,17 @@ async function go(id, setup) {
   sfx.whoosh();
   const fade = $('fade');
   fade.classList.add('on');
-  await wait(460);
-  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
-  current = id;
-  if (setup) await setup();
-  if (id !== 'scr-room') hideNpc3d();
-  if (id === 'scr-world') { ensureWorld().then(w => { if (w) { w.start(); w.resize(); } }); } else if (world) world.stop();
-  await wait(80);
-  fade.classList.remove('on');
+  try {
+    await wait(460);
+    document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
+    current = id;
+    if (setup) await setup();
+    if (id !== 'scr-room') hideNpc3d();
+    if (id === 'scr-world') { ensureWorld().then(w => { if (w) { w.start(); w.resize(); } }); } else if (world) world.stop();
+    await wait(80);
+  } finally {
+    fade.classList.remove('on');
+  }
   await wait(420);
 }
 
@@ -35,6 +38,8 @@ function hideNpc3d() { import('../../ep3/js/roomnpc.js?v=2').then(m => m.hideRoo
 
 /* ---------------- 대화 ---------------- */
 let dlgResolve = null, typing = null;
+let dialogQueue = Promise.resolve(), pendingDialogs = 0;
+function canUseRoom() { return current === 'scr-room' && !busy && !pendingDialogs; }
 function portraitOf(who) { return who === 'player' ? PEOPLE[S.avatar || 'girl'] : PEOPLE[who] || PEOPLE.narr; }
 function typeLine(line) {
   return new Promise(resolve => {
@@ -60,13 +65,26 @@ function dialogTap() {
   if (typing) { typing.finish(); return; }
   if (dlgResolve) { const r = dlgResolve; dlgResolve = null; sfx.tap(); r(); }
 }
-async function say(lines) {
-  for (const line of lines) {
-    if (line.sfx && sfx[line.sfx]) sfx[line.sfx]();
-    if (line.letter) { $('dialog').classList.add('hidden'); await showLetter(line.letter); continue; }
-    await typeLine(line);
-  }
-  $('dialog').classList.add('hidden');
+function say(lines) {
+  // Only one conversation may own the dialog button and its resolver.
+  pendingDialogs++;
+  const play = dialogQueue.then(async () => {
+    try {
+      for (const line of lines) {
+        if (line.sfx && sfx[line.sfx]) sfx[line.sfx]();
+        if (line.letter) { $('dialog').classList.add('hidden'); await showLetter(line.letter); continue; }
+        await typeLine(line);
+      }
+    } finally {
+      if (typing) clearInterval(typing.iv);
+      typing = null;
+      dlgResolve = null;
+      $('dialog').classList.add('hidden');
+      pendingDialogs--;
+    }
+  });
+  dialogQueue = play.catch(() => {});
+  return play;
 }
 
 /* ---------------- 편지·패널·카드 ---------------- */
@@ -76,7 +94,7 @@ function showLetter(text) {
     $('letter-text').textContent = text;
     const ov = $('letter'); ov.classList.remove('hidden');
     const close = () => { ov.removeEventListener('click', close); ov.classList.add('hidden'); sfx.page(); res(); };
-    setTimeout(() => ov.addEventListener('click', close), 300);
+    ov.addEventListener('click', close);
   });
 }
 let panelClose = null;
@@ -96,7 +114,8 @@ function showCard(id, head = '증거 획득!') {
     $('cp-img').src = e.icon; $('cp-name').textContent = e.name; $('cp-text').textContent = e.text;
     const ov = $('cardpop'); ov.classList.remove('hidden');
     const close = () => { ov.removeEventListener('click', close); ov.classList.add('hidden'); sfx.tap(); res(); };
-    setTimeout(() => ov.addEventListener('click', close), 400);
+    ov.addEventListener('click', close);
+    $('cp-next').focus();
   });
 }
 let toastT = 0;
@@ -115,9 +134,16 @@ function openLock(spec, { onHint } = {}) {
     let si = 0;
     let finished = false, passing = false;
     const done = ok => { finished = true; $('lock').classList.add('hidden'); res(ok); };
-    $('lk-x').onclick = () => { sfx.tap(); done(false); };
+    $('lk-x').onclick = () => { if (!passing && !finished) { sfx.tap(); done(false); } };
     const hintBtn = () => onHint ? `<button class="btn lk-hint" data-hint>💡 히로에게 힌트 듣기</button>` : '';
-    async function hint() { sfx.tap(); $('lock').classList.add('hidden'); await onHint(); $('lock').classList.remove('hidden'); }
+    async function hint() {
+      if (passing || finished) return;
+      sfx.tap();
+      $('lock').classList.add('hidden');
+      try { await onHint(); } finally {
+        if (!finished) $('lock').classList.remove('hidden');
+      }
+    }
     function wrong(msg) {
       sfx.wrong(); box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake');
       toast(msg || (onHint ? '자물쇠가 꿈쩍도 안 해요. 💡 힌트를 들어 볼까요?' : '다시 생각해 봐요!'));
@@ -399,7 +425,7 @@ async function toWorld(placeId) {
   cv.addEventListener('pointerup', e => { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 12 && world) world.tap(e.clientX, e.clientY); down = null; });
   const keys = new Set();
   const upd = () => { if (!world) return; let x = 0, z = 0; if (keys.has('ArrowLeft') || keys.has('a')) x--; if (keys.has('ArrowRight') || keys.has('d')) x++; if (keys.has('ArrowUp') || keys.has('w')) z--; if (keys.has('ArrowDown') || keys.has('s')) z++; world.setInput(x, z); };
-  addEventListener('keydown', e => { if (current !== 'scr-world') return; keys.add(e.key); upd(); if (e.key === ' ' || e.key === 'Enter') { const b = $('act'); if (!b.classList.contains('hidden')) b.click(); } });
+  addEventListener('keydown', e => { if (current !== 'scr-world' || busy || pendingDialogs || e.target instanceof HTMLButtonElement) return; keys.add(e.key); upd(); if (e.key === ' ' || e.key === 'Enter') { const b = $('act'); if (!b.classList.contains('hidden')) b.click(); } });
   addEventListener('keyup', e => { keys.delete(e.key); upd(); });
 })();
 
@@ -407,63 +433,66 @@ async function toWorld(placeId) {
 let roomId = null;
 async function enterRoom(id) {
   const room = ROOMS[id];
-  if (busy || !room || S.stage < room.stage) return;
+  if (busy || pendingDialogs || current !== 'scr-world' || !room || S.stage < room.stage) return;
   busy = true; roomId = id;
-  if (world) { S.pos = world.getPos(); save(); }
-  await go('scr-room', () => {
-    roomArt(room);
-    $('room-loc').innerHTML = `<span class="pin">📍</span>${room.no} ${room.name} · ${room.sub}`;
-    const npc = $('room-npc'), cv = $('room-npc3d'), turns = $('room-views');
-    cv.style.visibility = '';
-    npc.classList.add('hidden'); cv.classList.add('hidden'); turns.classList.add('hidden');
-    if (room.npc) {
-      const { who, x, y, h } = room.npc;
-      const views = TURNS[who];
-      const showPortrait = (src, fitted) => {
-        npc.src = src;
-        npc.alt = PEOPLE[who].name;
-        npc.tabIndex = 0;
-        npc.setAttribute('role', 'button');
-        npc.setAttribute('aria-label', PEOPLE[who].name + '에게 말 걸기');
-        npc.style.left = x + '%'; npc.style.top = y + '%'; npc.style.height = h + '%';
-        npc.classList.toggle('original-npc', fitted);
-        npc.classList.remove('hidden');
-      };
-      if (views) {
-        let direction = 0;
-        showPortrait(views[direction], true);
-        turns.style.left = x + '%';
-        turns.style.top = Math.max(10, y - h - 6) + '%';
-        turns.classList.remove('hidden');
-        turns.querySelectorAll('button').forEach(button => {
-          button.onclick = () => {
-            direction = (direction + Number(button.dataset.turn) + views.length) % views.length;
-            showPortrait(views[direction], true);
-          };
-        });
-      } else if (who === 'kkaak') {
-        cv.style.left = x + '%'; cv.style.top = y + '%'; cv.style.height = (h * 1.25) + '%';
-        cv.classList.remove('hidden');
-        cv.setAttribute('aria-label', PEOPLE[who].name + '에게 말 걸기');
-        import('../../ep3/js/roomnpc.js?v=2').then(module =>
-          module.showRoomNpc(cv, '../ep1/assets/models/kkaak.glb', { yaw: .31 }))
-          .catch(() => {
-            if (current !== 'scr-room' || roomId !== id) return;
-            cv.classList.add('hidden');
-            showPortrait(PEOPLE[who].img, false);
+  try {
+    if (world) { S.pos = world.getPos(); save(); }
+    await go('scr-room', () => {
+      roomArt(room);
+      $('room-loc').innerHTML = `<span class="pin">📍</span>${room.no} ${room.name} · ${room.sub}`;
+      const npc = $('room-npc'), cv = $('room-npc3d'), turns = $('room-views');
+      cv.style.visibility = '';
+      npc.classList.add('hidden'); cv.classList.add('hidden'); turns.classList.add('hidden');
+      if (room.npc) {
+        const { who, x, y, h } = room.npc;
+        const views = TURNS[who];
+        const showPortrait = (src, fitted) => {
+          npc.src = src;
+          npc.alt = PEOPLE[who].name;
+          npc.tabIndex = 0;
+          npc.setAttribute('role', 'button');
+          npc.setAttribute('aria-label', PEOPLE[who].name + '에게 말 걸기');
+          npc.style.left = x + '%'; npc.style.top = y + '%'; npc.style.height = h + '%';
+          npc.classList.toggle('original-npc', fitted);
+          npc.classList.remove('hidden');
+        };
+        if (views) {
+          let direction = 0;
+          showPortrait(views[direction], true);
+          turns.style.left = x + '%';
+          turns.style.top = Math.max(10, y - h - 6) + '%';
+          turns.classList.remove('hidden');
+          turns.querySelectorAll('button').forEach(button => {
+            button.onclick = () => {
+              direction = (direction + Number(button.dataset.turn) + views.length) % views.length;
+              showPortrait(views[direction], true);
+            };
           });
-      } else {
-        showPortrait(PEOPLE[who].img, false);
+        } else if (who === 'kkaak') {
+          cv.style.left = x + '%'; cv.style.top = y + '%'; cv.style.height = (h * 1.25) + '%';
+          cv.classList.remove('hidden');
+          cv.setAttribute('aria-label', PEOPLE[who].name + '에게 말 걸기');
+          import('../../ep3/js/roomnpc.js?v=2').then(module =>
+            module.showRoomNpc(cv, '../ep1/assets/models/kkaak.glb', { yaw: .31 }))
+            .catch(() => {
+              if (current !== 'scr-room' || roomId !== id) return;
+              cv.classList.add('hidden');
+              showPortrait(PEOPLE[who].img, false);
+            });
+        } else {
+          showPortrait(PEOPLE[who].img, false);
+        }
       }
+      renderHotspots();
+      renderLockBtn();
+    });
+    if (!S.intro[id]) {
+      await say(room.intro);
+      S.intro[id] = true; save();
     }
-    renderHotspots();
-    renderLockBtn();
-  });
-  if (!S.intro[id]) {
-    await say(room.intro);
-    S.intro[id] = true; save();
+  } finally {
+    busy = false;
   }
-  busy = false;
 }
 function roomArt(room) {
   const art = $('room-bg');
@@ -481,6 +510,7 @@ function renderHotspots() {
   $('room-hotspots').querySelectorAll('.hot').forEach(b => b.onclick = () => { unlockAudio(); hotspot(b.dataset.h); });
 }
 async function hotspot(hid) {
+  if (!canUseRoom()) return;
   const room = ROOMS[roomId]; const h = room.hotspots.find(x => x.id === hid);
   const solved = S.stage > room.stage;
   S.seen[roomId] = S.seen[roomId] || {}; S.seen[roomId][hid] = true; save();
@@ -501,7 +531,7 @@ async function roomHint(room) {
   return say([{ who: 'hiro', text: `힌트 ${Math.min(lv + 1, 3)}단계: ${text}` }]);
 }
 async function tryLock() {
-  if (busy) return;
+  if (!canUseRoom()) return;
   busy = true;
   try {
     const room = ROOMS[roomId];
@@ -648,21 +678,33 @@ async function continueGame() {
 /* ---------------- 이벤트 연결 ---------------- */
 function bind() {
   document.addEventListener('pointerdown', unlockAudio, { capture: true });
-  $('dialog').addEventListener('click', dialogTap);
+  $('dialog').addEventListener('click', e => {
+    if (e.target !== $('dialog')) dialogTap();
+  });
   $('panel-x').onclick = () => panelClose && panelClose();
   $('panel').addEventListener('click', e => { if (e.target.id === 'panel') panelClose && panelClose(); });
   $('nb-x').onclick = () => { sfx.page(); $('notebook').classList.add('hidden'); };
   $('notebook').addEventListener('click', e => { if (e.target.id === 'notebook') { sfx.page(); $('notebook').classList.add('hidden'); } });
-  $('btn-note').onclick = $('room-note').onclick = () => openNotebook();
+  $('btn-note').onclick = () => openNotebook();
+  $('room-note').onclick = () => { if (canUseRoom()) openNotebook(); };
   $('btn-hint').onclick = () => { sfx.tap(); const room = Object.values(ROOMS).find(r => r.stage === S.stage);
     say([{ who: 'hiro', text: S.stage >= 5 ? '다섯 전시실을 모두 조사했어요. 지도에서 ‘' + FINAL_LABEL + '’를 눌러요.' : `지금 할 일: ${OBJECTIVES[S.stage]}. 순서대로 한 곳씩 살펴봐요. ${room ? room.no + '번 표지판을 찾아봐요!' : ''}` }]); };
-  $('room-hint').onclick = () => { sfx.tap(); roomHint(ROOMS[roomId]); };
+  $('room-hint').onclick = () => { if (canUseRoom()) { sfx.tap(); roomHint(ROOMS[roomId]); } };
   $('room-lock').onclick = () => { sfx.tap(); tryLock(); };
-  $('room-exit').onclick = () => { if (!busy) { sfx.tap(); toWorld(null); } };
-  $('room-npc3d').onclick = () => { const r = ROOMS[roomId]; if (r && r.talk) { sfx.tap(); say(r.talk); } };
+  $('room-exit').onclick = async () => {
+    if (!canUseRoom()) return;
+    busy = true;
+    try { sfx.tap(); await toWorld(null); } finally { busy = false; }
+  };
+  const talkToRoomNpc = () => {
+    if (!canUseRoom()) return;
+    const room = ROOMS[roomId];
+    if (room.talk) { sfx.tap(); say(room.talk); }
+  };
+  $('room-npc3d').onclick = talkToRoomNpc;
   $('room-npc3d').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('room-npc3d').click(); } };
   $('room-npc').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('room-npc').click(); } };
-  $('room-npc').onclick = () => { const r = ROOMS[roomId]; if (r && r.talk) { sfx.tap(); say(r.talk); } };
+  $('room-npc').onclick = talkToRoomNpc;
   $('btn-mute').onclick = () => { setMuted(!isMuted()); $('btn-mute').textContent = isMuted() ? '🔇' : '🔊'; };
   $('btn-mute').textContent = isMuted() ? '🔇' : '🔊';
   $('btn-map').onclick = () => showPanel('', el => renderMap(el, true));
